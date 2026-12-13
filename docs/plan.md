@@ -37,12 +37,12 @@ Backend. `src/index.js` is the Forge entry point: it wires the real dependencies
 
 - `onPullRequest` reads the pull request's changed files through the Bitbucket diffstat API. It finds the Jira ticket keys (for example PROJ-123) in the title and branch name. It saves a record through the tracking module. After saving it checks the pull request's state in Bitbucket again, and deletes the record if the pull request is no longer open. That rule is written once, in `dropIfClosed`, and every path that saves a record or lists records goes through it. It compares the record with other open pull requests in the same repository. For each overlap it posts a Bitbucket comment on both pull requests, and it warns each pull request of a pair only once.
 - `onPullRequestClosed` deletes the record when the pull request is merged or declined.
-- A resolver function, `getActiveWork`, returns open records for the Lanemate page. It reads each pull request's author name and state from Bitbucket in one call and works out the overlaps when the page loads. A pull request that Bitbucket says is no longer open is left out, and its record is deleted. Overlaps are not stored.
+- A resolver function, `getTrackedPullRequests`, returns the data of the Lanemate page: the tracked pull requests (number, title, branch, author, first ticket key, file count, address) and the overlapping pairs with their reason. The page does not get stored records or full file lists. The resolver reads each pull request's author name, state and address from Bitbucket in one call and works out the overlaps when the page loads. A pull request that Bitbucket says is no longer open is left out, and its record is deleted. Overlaps are not stored.
 - The overlap rules (finding ticket keys, comparing two records) live in `src/overlap.js`.
 
 Bitbucket seam (`src/bitbucket.js`):
 
-- One module owns every Bitbucket call about a pull request, with its path, paging, page limit, status check, logging and error handling. Its interface takes a pull request reference `{ workspaceId, repoId, prId }` (a stored record can be passed) and never throws: `getChangedFiles` (array, or null when unreadable), `getDetails` (`{ author, state }` from one call, both null when unreadable), `postComment` (true or false).
+- One module owns every Bitbucket call about a pull request, with its path, paging, page limit, status check, logging and error handling. Its interface takes a pull request reference `{ workspaceId, repoId, prId }` (a stored record can be passed) and never throws: `getChangedFiles` (array, or null when unreadable), `getDetails` (`{ author, state, url }` from one call, all null when unreadable), `postComment` (true or false).
 - Two adapters satisfy the interface. `createBitbucket({ request, route })` is the implementation over the REST API; `src/index.js` gives it Forge's `route` tag and `api.asApp().requestBitbucket`. `test-support/memory-bitbucket.js` is the in-memory adapter for tests: it holds fake pull requests, records posted comments, and can be told to fail a call.
 - The test support files are outside `test/` because `node --test` runs every file under `test/` as a test file, and outside `src/` so they are never bundled into the Forge function.
 
@@ -60,7 +60,7 @@ Storage layout (the implementation of the tracking module):
 - There is no shared list of open records. A prefix query on `pr:<repoUuid>:` finds a repository's records.
 - `warned:<keyA>:<keyB>:<prId>` (keys sorted) holds `true` once that pull request of the pair has been warned. The older per-pair key `warned:<keyA>:<keyB>` is still honoured: such a pair counts as warned on both sides.
 
-Frontend (`src/frontend/index.jsx`): a UI Kit `bitbucket:repoMainMenuPage` ("Lanemate" in the repository's left nav). It calls `getActiveWork` for the current repository and lists each open pull request with its author, ticket, file count, and overlaps. Optional: a `bitbucket:repoPullRequestCard` that shows the overlaps of the pull request being viewed.
+Frontend (`src/frontend/index.jsx`): a UI Kit `bitbucket:repoMainMenuPage` ("Lanemate" in the repository's left nav). It calls `getTrackedPullRequests` for the current repository. It shows a summary, one card per overlapping pair with the reason, and a table of the open pull requests with author, branch, ticket, file count and status. Optional: a `bitbucket:repoPullRequestCard` that shows the overlaps of the pull request being viewed.
 
 Permissions: `storage:app`, `read:pullrequest:bitbucket`, `write:pullrequest:bitbucket`, `read:repository:bitbucket`. The Jira scopes are removed. The manifest also needs `app.runtime.name: nodejs24.x`.
 
@@ -96,7 +96,7 @@ T7. Bitbucket warnings. Confirm that `postPrComment` writes a comment on both pu
 T8. Jira ticket keys. Confirm that ticket keys are found in branch names and titles, that the ticket appears in the warning comment and on the Lanemate page, and that a branch without a key works. Remove `postJiraComment` from the core (it moves to S3).
 - Done when: two pull requests on the same key are warned with "both work on KEY", and a pull request without a key shows no ticket.
 
-T9. Lanemate repository page. Confirm that the page lists open pull requests of the current repository from `getActiveWork` (the repository UUID comes from the module context). Show the author, ticket, file count, and overlaps. Keep the empty-state message.
+T9. Lanemate repository page. Confirm that the page lists open pull requests of the current repository from `getTrackedPullRequests` (the repository UUID comes from the module context). Show the author, ticket, file count, and overlaps. Keep the empty-state message.
 - Done when: the page shows the two pull requests from the demo, with the overlap listed on each.
 - Optional, only if time allows: a `bitbucket:repoPullRequestCard` that shows only the overlaps of the pull request being viewed.
 

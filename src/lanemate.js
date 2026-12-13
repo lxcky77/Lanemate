@@ -1,4 +1,4 @@
-// The pull request event handling and the data for the Lanemate page. This module receives
+// The pull request event handling and the data of the Lanemate page. This module receives
 // its dependencies, so it imports nothing from Forge and runs under `npm test`:
 //   bitbucket  the Bitbucket module (see src/bitbucket.js for its interface)
 //   tracking   the tracking module (see src/tracking.js for its interface): the stored pull
@@ -8,38 +8,72 @@
 // What stays here is the order of the Bitbucket calls relative to tracking. What a record
 // looks like and how records and warning claims are stored is the tracking module's business.
 
-import { describeOverlap, findOverlap, findTickets } from './overlap.js';
+import { NAMED_FILES, describeOverlap, findOverlap, findTickets } from './overlap.js';
 
 // How many records with unknown files one event reads again at most
 const MAX_FILE_RETRIES = 5;
 
 export const createLanemate = ({ bitbucket, tracking }) => {
-  // Used by the Lanemate repository page to list the repository's open pull requests
-  const getActiveWork = async ({ context }) => {
+  // The data of the Lanemate page: the tracked pull requests of the repository and the
+  // overlapping pairs among them. The page gets its own shape, not the stored records:
+  //   pullRequests  [{ prId, title, branch, author, ticket, fileCount, url, overlapsWith }]
+  //                 sorted by number. `ticket` is the first ticket key or null, `fileCount` is
+  //                 null when the files could not be read yet, `url` is null when Bitbucket
+  //                 could not be read, `overlapsWith` lists pull request numbers.
+  //   overlaps      [{ first, second, kind, ticket | files, moreFiles }], one per pair, `first`
+  //                 being the lower number. For kind 'ticket' the shared `ticket`; for kind
+  //                 'files' the first few shared paths in `files` and the number of the rest
+  //                 in `moreFiles`.
+  const getTrackedPullRequests = async ({ context }) => {
     const repoUuid = context?.extension?.repository?.uuid;
-    if (!repoUuid) return [];
+    if (!repoUuid) return { pullRequests: [], overlaps: [] };
     const records = await tracking.openIn(repoUuid);
     // Author names are personal data, so they are read from Bitbucket here and never stored.
-    // The state comes with the same call.
+    // The state and the address come with the same call.
     const details = await Promise.all(records.map((record) => bitbucket.getDetails(record)));
 
-    const items = [];
+    const open = [];
     for (const [index, record] of records.entries()) {
       // A record can outlive its pull request when the state could not be read after an
       // update. Such a pull request is left out.
       if (await dropIfClosed(record, details[index])) continue;
-      items.push({ ...record, author: details[index].author || 'Unknown' });
+      open.push({ record, details: details[index] });
     }
+    open.sort((a, b) => a.record.prId - b.record.prId);
 
     // Overlaps are worked out here from the open records, so they never go stale
-    return items
-      .map((item) => ({
-        ...item,
-        overlaps: items
-          .filter((other) => other.key !== item.key && findOverlap(item, other))
-          .map((other) => other.prId),
-      }))
-      .sort((a, b) => a.prId - b.prId);
+    const overlaps = [];
+    for (const [index, { record }] of open.entries()) {
+      for (const { record: other } of open.slice(index + 1)) {
+        const overlap = findOverlap(record, other);
+        if (!overlap) continue;
+        const pair = { first: record.prId, second: other.prId, kind: overlap.kind };
+        overlaps.push(
+          overlap.kind === 'ticket'
+            ? { ...pair, ticket: overlap.ticket }
+            : {
+                ...pair,
+                files: overlap.files.slice(0, NAMED_FILES),
+                moreFiles: Math.max(0, overlap.files.length - NAMED_FILES),
+              }
+        );
+      }
+    }
+
+    const pullRequests = open.map(({ record, details: { author, url } }) => ({
+      prId: record.prId,
+      title: record.title,
+      branch: record.branch,
+      author: author || 'Unknown',
+      ticket: record.tickets[0] ?? null,
+      fileCount: record.filesUnknown ? null : record.files.length,
+      url,
+      overlapsWith: overlaps
+        .filter((pair) => pair.first === record.prId || pair.second === record.prId)
+        .map((pair) => (pair.first === record.prId ? pair.second : pair.first)),
+    }));
+
+    return { pullRequests, overlaps };
   };
 
   // Runs when a pull request is opened or gets new commits
@@ -153,5 +187,5 @@ export const createLanemate = ({ bitbucket, tracking }) => {
     return (await dropIfClosed(filled)) ? null : filled;
   };
 
-  return { onPullRequest, onPullRequestClosed, getActiveWork };
+  return { onPullRequest, onPullRequestClosed, getTrackedPullRequests };
 };

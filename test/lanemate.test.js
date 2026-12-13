@@ -28,7 +28,7 @@ const setup = ({ wrap = (storage) => storage } = {}) => {
     };
   };
   const ref = (prId) => ({ workspaceId: WORKSPACE, repoId: REPO, prId });
-  const page = () => lanemate.getActiveWork({ context: { extension: { repository: { uuid: REPO } } } });
+  const page = () => lanemate.getTrackedPullRequests({ context: { extension: { repository: { uuid: REPO } } } });
 
   // What Lanemate tracks now, read through the tracking module. How records and warnings are
   // stored is pinned in test/tracking.test.js, not here.
@@ -269,41 +269,98 @@ test('a closed pull request whose record cannot be deleted still gets no warning
 
 // ---------- the Lanemate page ----------
 
-test('the page lists open pull requests with author and overlaps, and drops one that is no longer open', async () => {
+const urlOf = (prId) => `https://bitbucket.test/pull-requests/${prId}`;
+
+test('the page lists tracked pull requests and their overlaps, and drops one that is no longer open', async () => {
   const { bitbucket, lanemate, pullRequest, ref, page, tracked } = setup();
   await lanemate.onPullRequest(pullRequest(2, { files: ['README.md'], author: 'Grace' }));
-  await lanemate.onPullRequest(pullRequest(1, { files: ['README.md'], author: 'Ada', branch: 'feature/PROJ-1-a' }));
+  await lanemate.onPullRequest(
+    pullRequest(1, { files: ['README.md', 'a.js'], author: 'Ada', title: 'Add a', branch: 'feature/PROJ-1-a' })
+  );
   await lanemate.onPullRequest(pullRequest(3, { files: ['other.js'], author: 'Linus' }));
   // #3 is merged, and the close event never arrived
   bitbucket.updatePullRequest(ref(3), { state: 'MERGED' });
   const readsBefore = bitbucket.callsOf('getDetails').length;
 
-  const items = await page();
-  assert.deepEqual(
-    items.map(({ prId, author, ticket, files, overlaps }) => ({ prId, author, ticket, files, overlaps })),
-    [
-      { prId: 1, author: 'Ada', ticket: 'PROJ-1', files: ['README.md'], overlaps: [2] },
-      { prId: 2, author: 'Grace', ticket: null, files: ['README.md'], overlaps: [1] },
-    ]
-  );
+  assert.deepEqual(await page(), {
+    pullRequests: [
+      {
+        prId: 1,
+        title: 'Add a',
+        branch: 'feature/PROJ-1-a',
+        author: 'Ada',
+        ticket: 'PROJ-1',
+        fileCount: 2,
+        url: urlOf(1),
+        overlapsWith: [2],
+      },
+      {
+        prId: 2,
+        title: 'Change 2',
+        branch: 'feature/change',
+        author: 'Grace',
+        ticket: null,
+        fileCount: 1,
+        url: urlOf(2),
+        overlapsWith: [1],
+      },
+    ],
+    overlaps: [{ first: 1, second: 2, kind: 'files', files: ['README.md'], moreFiles: 0 }],
+  });
   // The record of #3 is gone, so it does not come back
   assert.deepEqual(await tracked(), [1, 2]);
   // One Bitbucket call per pull request
   assert.equal(bitbucket.callsOf('getDetails').length - readsBefore, 3);
 });
 
-test('the page keeps a pull request whose author and state cannot be read', async () => {
+test('the page gives the reason of every overlapping pair once', async () => {
+  const { lanemate, pullRequest, page } = setup();
+  const many = ['a.js', 'b.js', 'c.js', 'd.js', 'e.js'];
+  await lanemate.onPullRequest(pullRequest(1, { files: many, branch: 'feature/PROJ-7-a' }));
+  await lanemate.onPullRequest(pullRequest(2, { files: many, branch: 'feature/other' }));
+  // Shares the ticket with #1 and the files with both: the ticket comes first
+  await lanemate.onPullRequest(pullRequest(3, { files: many, title: 'PROJ-7 More' }));
+  await lanemate.onPullRequest(pullRequest(4, { files: ['alone.js'] }));
+
+  const { pullRequests, overlaps } = await page();
+  assert.deepEqual(overlaps, [
+    { first: 1, second: 2, kind: 'files', files: ['a.js', 'b.js', 'c.js'], moreFiles: 2 },
+    { first: 1, second: 3, kind: 'ticket', ticket: 'PROJ-7' },
+    { first: 2, second: 3, kind: 'files', files: ['a.js', 'b.js', 'c.js'], moreFiles: 2 },
+  ]);
+  assert.deepEqual(pullRequests.map(({ prId, overlapsWith }) => ({ prId, overlapsWith })), [
+    { prId: 1, overlapsWith: [2, 3] },
+    { prId: 2, overlapsWith: [1, 3] },
+    { prId: 3, overlapsWith: [1, 2] },
+    { prId: 4, overlapsWith: [] },
+  ]);
+});
+
+test('the page gets no file count for a pull request whose files could not be read', async () => {
+  const { bitbucket, lanemate, pullRequest, page } = setup();
+  bitbucket.failNext('getChangedFiles');
+  await lanemate.onPullRequest(pullRequest(1, { files: ['README.md'], author: 'Ada' }));
+  assert.equal((await page()).pullRequests[0].fileCount, null);
+});
+
+test('the page keeps a pull request that cannot be read from Bitbucket', async () => {
   const { bitbucket, lanemate, pullRequest, page } = setup();
   await lanemate.onPullRequest(pullRequest(1, { files: ['README.md'], author: 'Ada' }));
   bitbucket.failNext('getDetails');
 
-  const items = await page();
-  assert.deepEqual(items.map(({ prId, author, overlaps }) => ({ prId, author, overlaps })), [
-    { prId: 1, author: 'Unknown', overlaps: [] },
+  const { pullRequests } = await page();
+  assert.deepEqual(pullRequests.map(({ prId, author, url }) => ({ prId, author, url })), [
+    { prId: 1, author: 'Unknown', url: null },
   ]);
+});
+
+test('the page gives the data and nothing else: no stored record, no file paths of one pull request', async () => {
+  const { lanemate, pullRequest, page } = setup();
+  await lanemate.onPullRequest(pullRequest(1, { files: ['secret/path.js'], author: 'Ada' }));
+  assert.equal(JSON.stringify(await page()).includes('secret/path.js'), false);
 });
 
 test('the page is empty without a repository', async () => {
   const { lanemate } = setup();
-  assert.deepEqual(await lanemate.getActiveWork({ context: {} }), []);
+  assert.deepEqual(await lanemate.getTrackedPullRequests({ context: {} }), { pullRequests: [], overlaps: [] });
 });
