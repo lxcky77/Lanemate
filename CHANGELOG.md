@@ -4,6 +4,9 @@ All notable changes to Lanemate are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.1.0-beta.5] - 2026-12-14
+
+The Lanemate page is redesigned around the overlaps, and the backend loses its last repeated rules. Warnings behave as before.
 ### Added
 
 - The Lanemate page shows the overlapping pairs first, one card per pair, with both pull requests, both authors and the reason: the shared Jira ticket key, or the first three shared files and how many more there are (T25).
@@ -115,7 +118,8 @@ The first working build. Deployed to the development environment only.
 - Storage keys no longer contain braces or `|` (T5, T6).
 - Two events arriving at the same moment can no longer cause a double warning or lose a record, and a failed Bitbucket call no longer stops the rest (T11).
 
-[Unreleased]: https://github.com/lxcky77/Lanemate/compare/v0.1.0-beta.4...HEAD
+[Unreleased]: https://github.com/lxcky77/Lanemate/compare/v0.1.0-beta.5...HEAD
+[0.1.0-beta.5]: https://github.com/lxcky77/Lanemate/compare/v0.1.0-beta.4...v0.1.0-beta.5
 [0.1.0-beta.4]: https://github.com/lxcky77/Lanemate/compare/v0.1.0-beta.3...v0.1.0-beta.4
 [0.1.0-beta.3]: https://github.com/lxcky77/Lanemate/compare/v0.1.0-beta.2...v0.1.0-beta.3
 [0.1.0-beta.2]: https://github.com/lxcky77/Lanemate/compare/v0.1.0-beta.1...v0.1.0-beta.2
