@@ -1,7 +1,6 @@
-// An in-memory storage object for tests, with the few operations src/lanemate.js uses. It
-// behaves like @forge/kvs where the event handling depends on it: a missing key reads as
+// The in-memory adapter of the storage behind the tracking module (src/tracking.js), for
+// tests. It behaves like @forge/kvs where tracking depends on it: a missing key reads as
 // undefined, FAIL_IF_EXISTS rejects with the code KEY_CONFLICT, and a query comes in pages.
-// Ticket #29 turns storage into a module of its own; until then this is the minimum.
 
 export const createMemoryStorage = ({ pageSize = 100 } = {}) => {
   const entries = new Map();
