@@ -17,6 +17,7 @@ All notable changes to Lanemate are listed here. The format follows [Keep a Chan
 
 ### Fixed
 
+- A pull request that was merged or declined no longer comes back on the Lanemate page or triggers a new warning when a late update arrives. Lanemate now checks the pull request's state in Bitbucket after saving and removes the record when it is no longer open (T16).
 - Technical terms such as UTF-8, SHA-256 and ISO-8601 are no longer read as ticket keys, and a key must stand alone: `XPROJ-1` carries no key (T18).
 
 ## [0.1.0-beta.2] - 2026-12-13

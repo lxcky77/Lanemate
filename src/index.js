@@ -60,6 +60,15 @@ export const onPullRequest = async (event) => {
     // that saves second is then sure to see the first.
     await kvs.set(record.key, record);
 
+    // An update can arrive after the pull request was merged or declined. The state is read
+    // after the save: if the close event came first, Bitbucket already says closed here; if
+    // it comes later, it deletes the record itself. An unreadable state counts as open.
+    const state = await getPullRequestState(record);
+    if (state && state !== 'OPEN') {
+      await kvs.delete(record.key);
+      return;
+    }
+
     const others = (await loadOpenRecords(record.repoId)).filter((other) => other.key !== key);
     for (const other of others) {
       // One failed pair must not stop the others
@@ -142,6 +151,26 @@ const getAuthorName = async (record) => {
     return (await res.json()).author?.display_name || null;
   } catch (error) {
     console.error('Lanemate: could not read pull request author', record.prId, error);
+    return null;
+  }
+};
+
+// Reads the pull request's state from Bitbucket (OPEN, MERGED, DECLINED or SUPERSEDED),
+// or returns null when it can't be read
+const getPullRequestState = async (record) => {
+  try {
+    const res = await api
+      .asApp()
+      .requestBitbucket(
+        route`/2.0/repositories/${braces(record.workspaceId)}/${braces(record.repoId)}/pullrequests/${record.prId}?fields=state`
+      );
+    if (!res.ok) {
+      console.error('Lanemate: could not read pull request state', record.prId, res.status);
+      return null;
+    }
+    return (await res.json()).state || null;
+  } catch (error) {
+    console.error('Lanemate: could not read pull request state', record.prId, error);
     return null;
   }
 };
