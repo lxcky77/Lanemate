@@ -42,7 +42,7 @@ Backend (`src/index.js`):
 Storage layout:
 
 - Storage keys may not contain `{`, `}` or `|`, so strip the braces from UUIDs before building keys.
-- Each pull request record is stored under the key `pr:<repoUuid>:<prId>` (the UUID without braces). A record holds: key, repoId, workspaceId, prId, title, branch, author, ticket (or null), files (array of paths), overlaps (array of PR ids), and state (OPEN or CLOSED).
+- Each pull request record is stored under the key `pr:<repoUuid>:<prId>` (the UUID without braces). A record holds: key, repoId, workspaceId, prId, title, branch, ticket (or null), files (array of paths), and state (OPEN). Since 0.1.0-beta.2 the author's name is not stored (it is read from Bitbucket when needed), and the record is deleted when the pull request closes.
 - `lanemate-active` holds an array of the record keys that are open.
 - `warned:<keyA>:<keyB>` (sorted) holds `true` once a pair has been warned.
 
