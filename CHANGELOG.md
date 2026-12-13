@@ -14,12 +14,15 @@ All notable changes to Lanemate are listed here. The format follows [Keep a Chan
 - The overlap rules now live in one module, `src/overlap.js`. The warning comments and the Lanemate page keep their wording (T18).
 - Every Jira ticket key in the title and the branch name counts, not only the first. Two pull requests overlap by ticket when they share at least one key. The Lanemate page shows the first key (T18).
 - A ticket key in a branch name counts in any letter case when it starts the branch name or follows a `/`: `feature/proj-1-login` carries PROJ-1 (T18).
+- The demo reset script (`scripts/demo-reset.mjs`) refuses to reset any repository other than `lxcky/lanemate-demo` unless `--yes-decline-all` is passed, because it declines every open pull request there. `--status` needs no flag (T20).
+- Section 4 of the plan describes the storage and the backend as they are now (T20).
 
 ### Fixed
 
 - A pull request that was merged or declined no longer comes back on the Lanemate page or triggers a new warning when a late update arrives. Lanemate now checks the pull request's state in Bitbucket after saving and removes the record when it is no longer open (T16).
 - A warning comment that Bitbucket rejects or that fails is retried on a later update of either pull request. Lanemate used to mark the pair as warned before posting, so one failed call meant the pair was never warned. Each pull request of a pair is now marked on its own, and the mark is removed when its comment could not be posted. Pairs warned by earlier versions are not warned again (T17).
 - A pull request whose changed files could not be read no longer waits for its next commit to get overlap warnings. Its record is marked, and the files are read again when another pull request of the repository is opened or updated (at most five such records per event). A failed read still keeps the last known file list. When a pull request has more files than Lanemate reads (1,000 diffstat entries), this is now logged with the pull request id (T19).
+- An open pull request's record saved before 0.1.0-beta.2 is now rewritten in storage without the author's name the next time the repository's pull requests are read. Until now the name was only left out in memory (T20).
 - Technical terms such as UTF-8, SHA-256 and ISO-8601 are no longer read as ticket keys, and a key must stand alone: `XPROJ-1` carries no key (T18).
 
 ## [0.1.0-beta.2] - 2026-12-13

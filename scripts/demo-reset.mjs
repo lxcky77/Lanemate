@@ -7,14 +7,18 @@
 //   node scripts/demo-reset.mjs --status        only list open pull requests and their comments
 //
 // It declines EVERY open pull request in the repository, so point it only at a demo repository.
+// For any repository other than the default (lxcky/lanemate-demo) the reset refuses to run
+// unless you also pass --yes-decline-all. --status only reads and needs no flag.
 //
 // Needs a Bitbucket-scoped Atlassian API token (read and write on repositories and pull requests):
 //   BITBUCKET_EMAIL       your Atlassian account email
 //   BITBUCKET_API_TOKEN   the token
 // Optional: BITBUCKET_WORKSPACE (default lxcky), BITBUCKET_REPO (default lanemate-demo).
 
-const workspace = process.env.BITBUCKET_WORKSPACE || 'lxcky';
-const repo = process.env.BITBUCKET_REPO || 'lanemate-demo';
+const DEFAULT_WORKSPACE = 'lxcky';
+const DEFAULT_REPO = 'lanemate-demo';
+const workspace = process.env.BITBUCKET_WORKSPACE || DEFAULT_WORKSPACE;
+const repo = process.env.BITBUCKET_REPO || DEFAULT_REPO;
 const email = process.env.BITBUCKET_EMAIL;
 const token = process.env.BITBUCKET_API_TOKEN;
 const args = new Set(process.argv.slice(2));
@@ -54,7 +58,23 @@ if (!email || !token) {
   process.exit(1);
 }
 
-const base = `https://api.bitbucket.org/2.0/repositories/${workspace}/${repo}`;
+// The reset declines every open pull request, so any repository other than the demo
+// repository needs an explicit yes. This runs before the first network call. Bitbucket
+// treats workspace and repository names as case-insensitive, so the comparison does too.
+const isDefaultRepository =
+  workspace.toLowerCase() === DEFAULT_WORKSPACE && repo.toLowerCase() === DEFAULT_REPO;
+if (!args.has('--status') && !isDefaultRepository && !args.has('--yes-decline-all')) {
+  console.error(
+    `Refusing to reset ${workspace}/${repo}: it is not the default demo repository ` +
+      `(${DEFAULT_WORKSPACE}/${DEFAULT_REPO}).\n` +
+      `The reset declines EVERY open pull request in ${workspace}/${repo}, deletes the demo ` +
+      `branches and commits to the main branch.\n` +
+      'If that is what you want, run it again with --yes-decline-all. Nothing was changed.'
+  );
+  process.exit(1);
+}
+
+const base =`https://api.bitbucket.org/2.0/repositories/${workspace}/${repo}`;
 const auth = `Basic ${Buffer.from(`${email}:${token}`).toString('base64')}`;
 
 async function bitbucket(path, { method = 'GET', json, form, allow = [] } = {}) {

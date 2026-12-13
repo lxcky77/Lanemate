@@ -35,16 +35,17 @@ Events and triggers:
 
 Backend (`src/index.js`):
 
-- `onPullRequest` reads the pull request's changed files through the Bitbucket diffstat API. It finds a Jira ticket key (for example PROJ-123) in the title or branch name. It saves a record with Forge storage (`@forge/kvs`). It compares the record with other open pull requests in the same repository. For each overlap it posts a Bitbucket comment on both pull requests, and it warns each pair only once.
-- `onPullRequestClosed` marks the record as closed and removes it from the active list.
-- A resolver function, `getActiveWork`, returns open records for the Lanemate page.
+- `onPullRequest` reads the pull request's changed files through the Bitbucket diffstat API. It finds the Jira ticket keys (for example PROJ-123) in the title and branch name. It saves a record with Forge storage (`@forge/kvs`). After saving it checks the pull request's state in Bitbucket again, and deletes the record if the pull request is no longer open. It compares the record with other open pull requests in the same repository. For each overlap it posts a Bitbucket comment on both pull requests, and it warns each pull request of a pair only once.
+- `onPullRequestClosed` deletes the record when the pull request is merged or declined.
+- A resolver function, `getActiveWork`, returns open records for the Lanemate page. It reads the author names from Bitbucket and works out the overlaps when the page loads. Overlaps are not stored.
+- The overlap rules (finding ticket keys, comparing two records) live in `src/overlap.js`.
 
 Storage layout:
 
 - Storage keys may not contain `{`, `}` or `|`, so strip the braces from UUIDs before building keys.
-- Each pull request record is stored under the key `pr:<repoUuid>:<prId>` (the UUID without braces). A record holds: key, repoId, workspaceId, prId, title, branch, ticket (or null), files (array of paths), and state (OPEN). Since 0.1.0-beta.2 the author's name is not stored (it is read from Bitbucket when needed), and the record is deleted when the pull request closes.
-- `lanemate-active` holds an array of the record keys that are open.
-- `warned:<keyA>:<keyB>` (sorted) holds `true` once a pair has been warned.
+- Each pull request record is stored under the key `pr:<repoUuid>:<prId>` (the UUID without braces). A record holds: key, repoId, workspaceId, prId, title, branch, tickets (array of keys), ticket (the first key, or null), files (array of paths), state (OPEN), and `filesUnknown: true` only while the changed files could not be read. The author's name is not stored (it is read from Bitbucket when needed), and the record is deleted when the pull request closes.
+- There is no shared list of open records. A prefix query on `pr:<repoUuid>:` finds a repository's records.
+- `warned:<keyA>:<keyB>:<prId>` (keys sorted) holds `true` once that pull request of the pair has been warned. The older per-pair key `warned:<keyA>:<keyB>` is still honoured: such a pair counts as warned on both sides.
 
 Frontend (`src/frontend/index.jsx`): a UI Kit `bitbucket:repoMainMenuPage` ("Lanemate" in the repository's left nav). It calls `getActiveWork` for the current repository and lists each open pull request with its author, ticket, file count, and overlaps. Optional: a `bitbucket:repoPullRequestCard` that shows the overlaps of the pull request being viewed.
 

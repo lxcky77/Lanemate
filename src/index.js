@@ -289,6 +289,16 @@ const loadOpenRecords = async (repoId) => {
       if (value && value.state === 'OPEN') {
         // Records saved before 0.1.0-beta.2 held the author's name
         const { author, ...record } = value;
+        if ('author' in value) {
+          // Rewrite the stored record without the name. A plain set is enough here: only
+          // records from before 0.1.0-beta.2 have the field, and every save since then writes
+          // the record without it, so this runs once per old record. In that one moment a
+          // close event or an update of the same pull request could be overwritten.
+          // A failed rewrite must not stop the read; the next read tries again.
+          await kvs
+            .set(key, record)
+            .catch((error) => console.error('Lanemate: could not remove old author name', key, error));
+        }
         records.push(record);
       } else {
         // Records of closed pull requests left over from before 0.1.0-beta.2
