@@ -1,28 +1,25 @@
 import Resolver from '@forge/resolver';
 import api, { route } from '@forge/api';
-import { kvs } from '@forge/kvs';
+import { kvs, WhereConditions } from '@forge/kvs';
 
-// Storage keys
-const ACTIVE_LIST = 'lanemate-active';
 const TICKET_PATTERN = /[A-Z][A-Z0-9]+-\d+/;
+const MAX_DIFFSTAT_PAGES = 10;
 
 const resolver = new Resolver();
 
 // Used by the Lanemate repository page to list the repository's open pull requests
 resolver.define('getActiveWork', async ({ context }) => {
   const repoUuid = context?.extension?.repository?.uuid;
-  const keys = (await kvs.get(ACTIVE_LIST)) || [];
-  const items = [];
-  for (const key of keys) {
-    const record = await kvs.get(key);
-    if (!record || record.state !== 'OPEN') continue;
-    if (repoUuid && unbrace(record.repoId) !== unbrace(repoUuid)) continue;
-    items.push(record);
-  }
-  // Only list overlaps with pull requests that are still open
-  const openIds = new Set(items.map((item) => item.prId));
+  if (!repoUuid) return [];
+  const items = await loadOpenRecords(repoUuid);
+  // Overlaps are worked out here from the open records, so they never go stale
   return items
-    .map((item) => ({ ...item, overlaps: (item.overlaps || []).filter((id) => openIds.has(id)) }))
+    .map((item) => ({
+      ...item,
+      overlaps: items
+        .filter((other) => other.key !== item.key && overlapReason(item, other))
+        .map((other) => other.prId),
+    }))
     .sort((a, b) => a.prId - b.prId);
 });
 
@@ -30,13 +27,19 @@ export const handler = resolver.getDefinitions();
 
 // Runs when a pull request is opened or gets new commits
 export const onPullRequest = async (event) => {
+  if (event.selfGenerated) return;
   try {
     const pr = event.pullrequest;
     const title = pr.title?.value || '(no title)';
     const branch = pr.source?.branch || '';
+    const key = recordKey(event.repository.uuid, pr.id);
+    const previous = await kvs.get(key);
+
+    // If Bitbucket can't tell us the files right now, keep the last known list
+    const files = await getChangedFiles(event.workspace.uuid, event.repository.uuid, pr.id);
 
     const record = {
-      key: recordKey(event.repository.uuid, pr.id),
+      key,
       repoId: event.repository.uuid,
       workspaceId: event.workspace.uuid,
       prId: pr.id,
@@ -44,38 +47,23 @@ export const onPullRequest = async (event) => {
       branch,
       author: pr.author?.displayName || 'Unknown',
       ticket: findTicket(`${title} ${branch}`),
-      files: await getChangedFiles(event.workspace.uuid, event.repository.uuid, pr.id),
-      overlaps: [],
+      files: files ?? previous?.files ?? [],
       state: 'OPEN',
     };
 
-    const others = await loadOpenRecords(record.repoId, record.key);
-    for (const other of others) {
-      const reason = overlapReason(record, other);
-      if (!reason) continue;
-
-      record.overlaps = addUnique(record.overlaps, other.prId);
-      other.overlaps = addUnique(other.overlaps || [], record.prId);
-      await kvs.set(other.key, other);
-
-      // Warn each pair only once, even if a pull request gets new commits later
-      const pairKey = `warned:${[record.key, other.key].sort().join(':')}`;
-      if (await kvs.get(pairKey)) continue;
-      await kvs.set(pairKey, true);
-
-      await postPrComment(
-        record,
-        `Lanemate heads-up: this pull request overlaps with #${other.prId} by ${other.author} (${reason}). Check with them before merging.`
-      );
-      await postPrComment(
-        other,
-        `Lanemate heads-up: pull request #${record.prId} by ${record.author} overlaps with this one (${reason}).`
-      );
-    }
-
+    // Save first, then compare. When two pull requests arrive at the same moment, the one
+    // that saves second is then sure to see the first.
     await kvs.set(record.key, record);
-    await addToActiveList(record.key);
-    console.log(`Lanemate: saved ${record.key} (${record.ticket || 'no ticket'}) with files: ${record.files.join(', ')}`);
+
+    const others = (await loadOpenRecords(record.repoId)).filter((other) => other.key !== key);
+    for (const other of others) {
+      // One failed pair must not stop the others
+      try {
+        await handlePair(record, other);
+      } catch (error) {
+        console.error('Lanemate: could not handle overlap', record.key, other.key, error);
+      }
+    }
   } catch (error) {
     console.error('Lanemate: could not process pull request', error);
   }
@@ -89,8 +77,6 @@ export const onPullRequestClosed = async (event) => {
     if (record) {
       await kvs.set(key, { ...record, state: 'CLOSED' });
     }
-    const keys = (await kvs.get(ACTIVE_LIST)) || [];
-    await kvs.set(ACTIVE_LIST, keys.filter((k) => k !== key));
   } catch (error) {
     console.error('Lanemate: could not close pull request record', error);
   }
@@ -100,7 +86,8 @@ export const onPullRequestClosed = async (event) => {
 
 // Storage keys may only contain a-z A-Z 0-9 : . _ - # and spaces, so the braces come off
 const unbrace = (id) => id.replace(/[{}]/g, '');
-const recordKey = (repoId, prId) => `pr:${unbrace(repoId)}:${prId}`;
+const repoPrefix = (repoId) => `pr:${unbrace(repoId)}:`;
+const recordKey = (repoId, prId) => `${repoPrefix(repoId)}${prId}`;
 
 // Bitbucket UUIDs must be wrapped in braces in API paths
 const braces = (id) => (id.startsWith('{') ? id : `{${id}}`);
@@ -110,45 +97,77 @@ const findTicket = (text) => {
   return match ? match[0] : null;
 };
 
-const addUnique = (list, value) => (list.includes(value) ? list : [...list, value]);
+// Posts one warning on each pull request of an overlapping pair, once per pair
+const handlePair = async (record, other) => {
+  const reason = overlapReason(record, other);
+  if (!reason) return;
 
-const getChangedFiles = async (workspaceId, repoId, prId) => {
-  const res = await api
-    .asApp()
-    .requestBitbucket(
-      route`/2.0/repositories/${braces(workspaceId)}/${braces(repoId)}/pullrequests/${prId}/diffstat?pagelen=100`
-    );
-  if (!res.ok) {
-    console.error('Lanemate: could not read changed files', res.status);
-    return [];
+  // Warn each pair only once, even if a pull request gets new commits later
+  // FAIL_IF_EXISTS makes the claim atomic, so two events arriving at once can't both warn
+  const pairKey = `warned:${[record.key, other.key].sort().join(':')}`;
+  try {
+    await kvs.set(pairKey, true, { keyPolicy: 'FAIL_IF_EXISTS' });
+  } catch (error) {
+    // KEY_CONFLICT means this pair was already warned
+    if (error?.code !== 'KEY_CONFLICT') {
+      console.error('Lanemate: could not record warning', pairKey, error);
+    }
+    return;
   }
-  const data = await res.json();
+
+  await postPrComment(
+    record,
+    `Lanemate heads-up: this pull request overlaps with #${other.prId} by ${other.author} (${reason}). Check with them before merging.`
+  );
+  await postPrComment(
+    other,
+    `Lanemate heads-up: pull request #${record.prId} by ${record.author} overlaps with this one (${reason}).`
+  );
+};
+
+// Returns the changed file paths, or null when Bitbucket can't be read
+const getChangedFiles = async (workspaceId, repoId, prId) => {
   const files = new Set();
-  for (const entry of data.values || []) {
-    if (entry.new?.path) files.add(entry.new.path);
-    if (entry.old?.path) files.add(entry.old.path);
+  try {
+    for (let page = 1; page <= MAX_DIFFSTAT_PAGES; page++) {
+      const res = await api
+        .asApp()
+        .requestBitbucket(
+          route`/2.0/repositories/${braces(workspaceId)}/${braces(repoId)}/pullrequests/${prId}/diffstat?pagelen=100&page=${page}`
+        );
+      if (!res.ok) {
+        console.error('Lanemate: could not read changed files', prId, res.status);
+        return null;
+      }
+      const data = await res.json();
+      for (const entry of data.values || []) {
+        if (entry.new?.path) files.add(entry.new.path);
+        if (entry.old?.path) files.add(entry.old.path);
+      }
+      if (!data.next) break;
+    }
+  } catch (error) {
+    console.error('Lanemate: could not read changed files', prId, error);
+    return null;
   }
   return [...files];
 };
 
-const loadOpenRecords = async (repoId, excludeKey) => {
-  const keys = (await kvs.get(ACTIVE_LIST)) || [];
+// Reads every open pull request record of a repository. A prefix query replaces the old
+// shared "active" list, which two events arriving at once could overwrite.
+const loadOpenRecords = async (repoId) => {
   const records = [];
-  for (const key of keys) {
-    if (key === excludeKey) continue;
-    const record = await kvs.get(key);
-    if (record && record.repoId === repoId && record.state === 'OPEN') {
-      records.push(record);
+  let cursor;
+  do {
+    let query = kvs.query().where('key', WhereConditions.beginsWith(repoPrefix(repoId))).limit(100);
+    if (cursor) query = query.cursor(cursor);
+    const page = await query.getMany();
+    for (const { value } of page.results) {
+      if (value && value.state === 'OPEN') records.push(value);
     }
-  }
+    cursor = page.nextCursor;
+  } while (cursor);
   return records;
-};
-
-const addToActiveList = async (key) => {
-  const keys = (await kvs.get(ACTIVE_LIST)) || [];
-  if (!keys.includes(key)) {
-    await kvs.set(ACTIVE_LIST, [...keys, key]);
-  }
 };
 
 // Returns a short reason when two pull requests overlap, otherwise null
@@ -163,17 +182,21 @@ const overlapReason = (a, b) => {
 };
 
 const postPrComment = async (record, text) => {
-  const res = await api
-    .asApp()
-    .requestBitbucket(
-      route`/2.0/repositories/${braces(record.workspaceId)}/${braces(record.repoId)}/pullrequests/${record.prId}/comments`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: { raw: text } }),
-      }
-    );
-  if (!res.ok) {
-    console.error('Lanemate: could not comment on pull request', record.prId, res.status);
+  try {
+    const res = await api
+      .asApp()
+      .requestBitbucket(
+        route`/2.0/repositories/${braces(record.workspaceId)}/${braces(record.repoId)}/pullrequests/${record.prId}/comments`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ content: { raw: text } }),
+        }
+      );
+    if (!res.ok) {
+      console.error('Lanemate: could not comment on pull request', record.prId, res.status);
+    }
+  } catch (error) {
+    console.error('Lanemate: could not comment on pull request', record.prId, error);
   }
 };
