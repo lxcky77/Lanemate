@@ -105,35 +105,62 @@ const recordKey = (repoId, prId) => `${repoPrefix(repoId)}${prId}`;
 // Bitbucket UUIDs must be wrapped in braces in API paths
 const braces = (id) => (id.startsWith('{') ? id : `{${id}}`);
 
-// Posts one warning on each pull request of an overlapping pair, once per pair
+// Posts one warning on each pull request of an overlapping pair, once per pull request
 const handlePair = async (record, other, recordAuthor) => {
   const overlap = findOverlap(record, other);
   if (!overlap) return;
   const reason = describeOverlap(overlap);
 
-  // Warn each pair only once, even if a pull request gets new commits later
-  // FAIL_IF_EXISTS makes the claim atomic, so two events arriving at once can't both warn
   const pairKey = `warned:${[record.key, other.key].sort().join(':')}`;
+  // Earlier versions kept one key per pair, set before the comments were posted. Such a
+  // pair counts as warned on both sides, so nobody gets a second warning after an upgrade.
+  if ((await kvs.get(pairKey)) !== undefined) return;
+
+  const by = (name) => (name ? ` by ${name}` : '');
+  // The other author's name is only read when this comment is really going to be posted
+  await warnOnce(
+    `${pairKey}:${record.prId}`,
+    record,
+    async () =>
+      `Lanemate heads-up: this pull request overlaps with #${other.prId}${by(await getAuthorName(other))} (${reason}). Check with them before merging.`
+  );
+  await warnOnce(
+    `${pairKey}:${other.prId}`,
+    other,
+    async () => `Lanemate heads-up: pull request #${record.prId}${by(recordAuthor)} overlaps with this one (${reason}).`
+  );
+};
+
+// Posts one warning on one pull request of a pair, unless that pull request already has it.
+// The claim is kept only when the comment was posted, so a failed comment is retried on a
+// later update of either pull request.
+const warnOnce = async (claimKey, target, writeText) => {
+  // FAIL_IF_EXISTS makes the claim atomic, so two events arriving at once can't both warn
   try {
-    await kvs.set(pairKey, true, { keyPolicy: 'FAIL_IF_EXISTS' });
+    await kvs.set(claimKey, true, { keyPolicy: 'FAIL_IF_EXISTS' });
   } catch (error) {
-    // KEY_CONFLICT means this pair was already warned
+    // KEY_CONFLICT means this pull request was already warned about the pair
     if (error?.code !== 'KEY_CONFLICT') {
-      console.error('Lanemate: could not record warning', pairKey, error);
+      console.error('Lanemate: could not record warning', claimKey, error);
     }
     return;
   }
 
-  const by = (name) => (name ? ` by ${name}` : '');
-  const otherAuthor = await getAuthorName(other);
-  await postPrComment(
-    record,
-    `Lanemate heads-up: this pull request overlaps with #${other.prId}${by(otherAuthor)} (${reason}). Check with them before merging.`
-  );
-  await postPrComment(
-    other,
-    `Lanemate heads-up: pull request #${record.prId}${by(recordAuthor)} overlaps with this one (${reason}).`
-  );
+  let posted = false;
+  try {
+    posted = await postPrComment(target, await writeText());
+  } catch (error) {
+    console.error('Lanemate: could not write warning', claimKey, error);
+  }
+  if (posted) return;
+
+  // Give the claim back so the next update tries again. If this fails the claim stays and
+  // this pull request is not warned about the pair.
+  try {
+    await kvs.delete(claimKey);
+  } catch (error) {
+    console.error('Lanemate: could not release warning claim', claimKey, error);
+  }
 };
 
 // Reads the author's display name from Bitbucket, or returns null when it can't be read
@@ -227,6 +254,7 @@ const loadOpenRecords = async (repoId) => {
   return records;
 };
 
+// Posts a comment on a pull request. Returns true when Bitbucket accepted it, false otherwise.
 const postPrComment = async (record, text) => {
   try {
     const res = await api
@@ -241,8 +269,11 @@ const postPrComment = async (record, text) => {
       );
     if (!res.ok) {
       console.error('Lanemate: could not comment on pull request', record.prId, res.status);
+      return false;
     }
+    return true;
   } catch (error) {
     console.error('Lanemate: could not comment on pull request', record.prId, error);
+    return false;
   }
 };
