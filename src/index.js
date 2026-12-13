@@ -19,7 +19,11 @@ resolver.define('getActiveWork', async ({ context }) => {
     if (repoUuid && unbrace(record.repoId) !== unbrace(repoUuid)) continue;
     items.push(record);
   }
-  return items.sort((a, b) => a.prId - b.prId);
+  // Only list overlaps with pull requests that are still open
+  const openIds = new Set(items.map((item) => item.prId));
+  return items
+    .map((item) => ({ ...item, overlaps: (item.overlaps || []).filter((id) => openIds.has(id)) }))
+    .sort((a, b) => a.prId - b.prId);
 });
 
 export const handler = resolver.getDefinitions();
