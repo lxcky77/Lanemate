@@ -54,7 +54,7 @@ export const onPullRequest = async (event) => {
       await kvs.set(other.key, other);
 
       // Warn each pair only once, even if a pull request gets new commits later
-      const pairKey = `warned:${[record.key, other.key].sort().join('|')}`;
+      const pairKey = `warned:${[record.key, other.key].sort().join(':')}`;
       if (await kvs.get(pairKey)) continue;
       await kvs.set(pairKey, true);
 
@@ -70,6 +70,7 @@ export const onPullRequest = async (event) => {
 
     await kvs.set(record.key, record);
     await addToActiveList(record.key);
+    console.log(`Lanemate: saved ${record.key} (${record.ticket || 'no ticket'}) with files: ${record.files.join(', ')}`);
   } catch (error) {
     console.error('Lanemate: could not process pull request', error);
   }
@@ -92,7 +93,9 @@ export const onPullRequestClosed = async (event) => {
 
 // ---------- helpers ----------
 
-const recordKey = (repoId, prId) => `pr:${repoId}:${prId}`;
+// Storage keys may only contain a-z A-Z 0-9 : . _ - # and spaces, so the braces come off
+const unbrace = (id) => id.replace(/[{}]/g, '');
+const recordKey = (repoId, prId) => `pr:${unbrace(repoId)}:${prId}`;
 
 // Bitbucket UUIDs must be wrapped in braces in API paths
 const braces = (id) => (id.startsWith('{') ? id : `{${id}}`);
