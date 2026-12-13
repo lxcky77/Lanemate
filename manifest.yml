@@ -1,0 +1,37 @@
+modules:
+  jira:issuePanel:
+    - key: lanemate-issue-panel
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: Lanemate
+  trigger:
+    - key: lanemate-pr-opened
+      function: onPullRequest
+      events:
+        - avi:bitbucket:created:pullrequest
+        - avi:bitbucket:updated:pullrequest
+    - key: lanemate-pr-closed
+      function: onPullRequestClosed
+      events:
+        - avi:bitbucket:fulfilled:pullrequest
+        - avi:bitbucket:rejected:pullrequest
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: onPullRequest
+      handler: index.onPullRequest
+    - key: onPullRequestClosed
+      handler: index.onPullRequestClosed
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+permissions:
+  scopes:
+    - storage:app
+    - read:pullrequest:bitbucket
+    - write:pullrequest:bitbucket
+    - read:repository:bitbucket
+    - read:jira-work
+    - write:comment:jira
