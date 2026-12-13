@@ -91,7 +91,12 @@ Lanemate stores no personal data. For each open pull request it keeps the title,
 | Path | What it is |
 | --- | --- |
 | `manifest.yml` | The Forge modules, events, and permission scopes. |
-| `src/index.js` | The backend: event handlers, overlap detection, comments, and the resolver. |
+| `src/index.js` | The Forge entry point: wires Forge's Bitbucket requests and storage into the backend and exports the handlers. |
+| `src/lanemate.js` | The backend: pull request event handling, warnings, and the data for the Lanemate page. |
+| `src/bitbucket.js` | Every Bitbucket call about a pull request: changed files, author, state, comments. |
+| `src/overlap.js` | The overlap rules: ticket keys and whether two pull requests overlap. |
+| `test/` | Automated tests. Run them with `npm test`. |
+| `test-support/` | In-memory adapters of Bitbucket and storage, used by the tests only. |
 | `src/frontend/index.jsx` | The Lanemate repository page (UI Kit). |
 | `scripts/demo-reset.mjs` | Puts a demo repository into a clean state. |
 | `docs/demo-script.md` | The script for the demo video. |

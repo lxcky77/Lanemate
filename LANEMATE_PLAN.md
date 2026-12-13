@@ -33,12 +33,19 @@ Events and triggers:
 - `avi:bitbucket:created:pullrequest` and `avi:bitbucket:updated:pullrequest` call `onPullRequest`.
 - `avi:bitbucket:fulfilled:pullrequest` (merged) and `avi:bitbucket:rejected:pullrequest` (declined) call `onPullRequestClosed`.
 
-Backend (`src/index.js`):
+Backend. `src/index.js` is the Forge entry point: it wires the real dependencies into `createLanemate` and exports the handlers the manifest names (`handler`, `onPullRequest`, `onPullRequestClosed`). The logic lives in `src/lanemate.js`, which receives its dependencies and imports nothing from Forge:
 
 - `onPullRequest` reads the pull request's changed files through the Bitbucket diffstat API. It finds the Jira ticket keys (for example PROJ-123) in the title and branch name. It saves a record with Forge storage (`@forge/kvs`). After saving it checks the pull request's state in Bitbucket again, and deletes the record if the pull request is no longer open. It compares the record with other open pull requests in the same repository. For each overlap it posts a Bitbucket comment on both pull requests, and it warns each pull request of a pair only once.
 - `onPullRequestClosed` deletes the record when the pull request is merged or declined.
-- A resolver function, `getActiveWork`, returns open records for the Lanemate page. It reads the author names from Bitbucket and works out the overlaps when the page loads. Overlaps are not stored.
+- A resolver function, `getActiveWork`, returns open records for the Lanemate page. It reads each pull request's author name and state from Bitbucket in one call and works out the overlaps when the page loads. A pull request that Bitbucket says is no longer open is left out, and its record is deleted. Overlaps are not stored.
 - The overlap rules (finding ticket keys, comparing two records) live in `src/overlap.js`.
+
+Bitbucket seam (`src/bitbucket.js`):
+
+- One module owns every Bitbucket call about a pull request, with its path, paging, page limit, status check, logging and error handling. Its interface takes a pull request reference `{ workspaceId, repoId, prId }` (a stored record can be passed) and never throws: `getChangedFiles` (array, or null when unreadable), `getAuthorName` (string or null), `getState` (string or null), `getAuthorAndState` (`{ author, state }` from one call), `postComment` (true or false).
+- Two adapters satisfy the interface. `createBitbucket({ request, route })` is the implementation over the REST API; `src/index.js` gives it Forge's `route` tag and `api.asApp().requestBitbucket`. `test-support/memory-bitbucket.js` is the in-memory adapter for tests: it holds fake pull requests, records posted comments, and can be told to fail a call.
+- Storage is passed in the same way, as an object with `get`, `set`, `delete` and `queryPrefix`: `@forge/kvs` in `src/index.js`, `test-support/memory-storage.js` in tests. T22 (issue #29) replaces this minimal object with a pull request tracking module.
+- The test support files are outside `test/` because `node --test` runs every file under `test/` as a test file, and outside `src/` so they are never bundled into the Forge function.
 
 Storage layout:
 
