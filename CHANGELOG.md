@@ -6,13 +6,30 @@ All notable changes to Lanemate are listed here. The format follows [Keep a Chan
 
 ### Added
 
-- The installation link in README Step 1 (T13).
-- Automated tests for the overlap rules. Run them with `npm test` (T18).
+- Automated tests for the pull request event handling and the Lanemate page data, run against an in-memory adapter of Bitbucket (`test-support/`), and tests for the Bitbucket module itself (T21).
 - An MIT license (T23).
 - A logo, banners and a social preview image in `docs/assets/`, and a new top section in the README with badges, an install button and a feature list (T23).
 - `CONTRIBUTING.md`, `SECURITY.md`, issue forms for bug reports and feature requests, and a pull request template (T23).
 - A CI workflow that runs the tests on every push to `main` and on every pull request (T23).
-- Automated tests for the pull request event handling and the Lanemate page data, run against an in-memory adapter of Bitbucket (`test-support/`), and tests for the Bitbucket module itself (T21).
+
+### Changed
+
+- Every Bitbucket call about a pull request now goes through one module, `src/bitbucket.js`, which holds the paths, the paging, the status check and the error logging once. The event handling moved to `src/lanemate.js` and receives Bitbucket and storage as dependencies; `src/index.js` only wires the Forge ones. Warnings and the Lanemate page behave as before (T21).
+- The Lanemate page reads the author and the state of each pull request in one Bitbucket call (T21).
+- The build plan moved from `LANEMATE_PLAN.md` to `docs/plan.md`, and the test guide is now one section of the README (T23).
+
+### Fixed
+
+- A pull request that is no longer open but still has a record, because its state could not be read after an update, is left out of the Lanemate page, and the page deletes its record (T21).
+
+## [0.1.0-beta.3] - 2026-12-13
+
+Fixes from the code review of 13 December, and the first automated tests.
+
+### Added
+
+- The installation link in README Step 1 (T13).
+- Automated tests for the overlap rules. Run them with `npm test` (T18).
 
 ### Changed
 
@@ -21,9 +38,6 @@ All notable changes to Lanemate are listed here. The format follows [Keep a Chan
 - A ticket key in a branch name counts in any letter case when it starts the branch name or follows a `/`: `feature/proj-1-login` carries PROJ-1 (T18).
 - The demo reset script (`scripts/demo-reset.mjs`) refuses to reset any repository other than `lxcky/lanemate-demo` unless `--yes-decline-all` is passed, because it declines every open pull request there. `--status` needs no flag (T20).
 - Section 4 of the plan describes the storage and the backend as they are now (T20).
-- The build plan moved from `LANEMATE_PLAN.md` to `docs/plan.md`, and the test guide is now one section of the README (T23).
-- Every Bitbucket call about a pull request now goes through one module, `src/bitbucket.js`, which holds the paths, the paging, the status check and the error logging once. The event handling moved to `src/lanemate.js` and receives Bitbucket and storage as dependencies; `src/index.js` only wires the Forge ones. Warnings and the Lanemate page behave as before (T21).
-- The Lanemate page reads the author and the state of each pull request in one Bitbucket call (T21).
 
 ### Fixed
 
@@ -31,7 +45,6 @@ All notable changes to Lanemate are listed here. The format follows [Keep a Chan
 - A warning comment that Bitbucket rejects or that fails is retried on a later update of either pull request. Lanemate used to mark the pair as warned before posting, so one failed call meant the pair was never warned. Each pull request of a pair is now marked on its own, and the mark is removed when its comment could not be posted. Pairs warned by earlier versions are not warned again (T17).
 - A pull request whose changed files could not be read no longer waits for its next commit to get overlap warnings. Its record is marked, and the files are read again when another pull request of the repository is opened or updated (at most five such records per event). A failed read still keeps the last known file list. When a pull request has more files than Lanemate reads (1,000 diffstat entries), this is now logged with the pull request id (T19).
 - An open pull request's record saved before 0.1.0-beta.2 is now rewritten in storage without the author's name the next time the repository's pull requests are read. Until now the name was only left out in memory (T20).
-- A pull request that is no longer open but still has a record, because its state could not be read after an update, is left out of the Lanemate page, and the page deletes its record (T21).
 - Technical terms such as UTF-8, SHA-256 and ISO-8601 are no longer read as ticket keys, and a key must stand alone: `XPROJ-1` carries no key (T18).
 
 ## [0.1.0-beta.2] - 2026-12-13
