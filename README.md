@@ -1,55 +1,115 @@
 # Lanemate
 
-Lanemate warns developers when two pull requests (or two Jira tickets) overlap, so teams stop duplicating work. It is a Forge app for Jira and Bitbucket.
+**Stop building the same feature twice.**
 
-## Files
+Lanemate is an Atlassian Forge app for Bitbucket Cloud. It warns developers when two open pull requests overlap, either because they change the same file or because they belong to the same Jira ticket. It posts a heads-up comment on both pull requests, and it lists every open pull request and its overlaps on a Lanemate page in the repository.
 
-- `manifest.yml`: what the app is, which events it listens to, and which permissions it asks for.
-- `src/index.js`: the backend. It reacts to Bitbucket pull request events, saves records, posts warning comments, and answers the Jira panel.
-- `src/frontend/index.jsx`: the Jira issue panel, which lists open pull requests.
-- `package.json`: project name only. Dependencies are added by the install step below.
+This README is a test guide. You can follow it without having seen the app before, and it takes about 5 minutes.
 
-## Setup (one time)
+## What you need
 
-1. Install Node.js (current LTS version).
-2. Install the Forge CLI:
-   ```
-   npm install -g @forge/cli
-   ```
-3. Log in with an Atlassian API token. Create one at https://id.atlassian.com/manage-profile/security/api-tokens, then run:
-   ```
-   forge login
-   ```
-4. Open a terminal in this folder and install the libraries:
-   ```
-   npm install @forge/api @forge/kvs @forge/resolver @forge/bridge @forge/react
-   ```
-5. Register the app. This writes a new app ID into `manifest.yml`:
-   ```
-   forge register
-   ```
-6. Deploy the code to the cloud:
-   ```
-   forge deploy
-   ```
-7. Install it on a Jira site. If you don't have a test site yet, `forge site provision` can create one. Then run:
-   ```
-   forge install
-   ```
-   Pick your Jira site, and pick your Bitbucket workspace too if the prompt offers it.
+- A Bitbucket Cloud account.
+- A Bitbucket workspace where you are an administrator. A free workspace is fine, and you can create one at https://bitbucket.org/workspace/create/.
 
-After any code change, run `forge deploy` again. The site picks up the new code without a new install.
+You don't need a Jira site. Lanemate reads Jira ticket keys such as `SHOP-12` from branch names and pull request titles, and it doesn't call Jira.
 
-## Testing
+## Step 1: Install Lanemate
 
-1. In your Bitbucket workspace, create a repository with a `README.md` file.
-2. Create branch `feature/PROJ-1-login` (use a real Jira ticket key from your test site) and change `src/app.js`.
-3. Open a pull request from it.
-4. Create a second branch, `fix/PROJ-2-login-bug`, that also changes `src/app.js`, and open a second pull request.
-5. Expect a Lanemate comment on both pull requests, a comment on each Jira ticket, and both pull requests listed in the Lanemate panel on a Jira issue.
+1. Open the installation link:
 
-## Troubleshooting
+   **INSTALL LINK: not published yet (see "Status of this guide" at the end)**
 
-- If `forge deploy` reports a missing scope, add that scope under `permissions.scopes` in `manifest.yml`, then deploy again.
-- If `forge deploy` complains about the Jira panel section of `manifest.yml`, copy the exact error message.
-- Logs: run `forge --help` to find the logs command (it is usually `forge logs`).
+2. Sign in to Atlassian if asked.
+3. Choose **Bitbucket**, then pick your workspace.
+4. Review the permissions and confirm. Lanemate asks to read repositories and pull requests, to write pull request comments, and to use its own app storage.
+
+## Step 2: Create a test repository
+
+1. In your workspace, select **Create → Repository**.
+2. Give it any name, for example `lanemate-test`.
+3. Set **Include a README?** to **Yes**, so the repository has a main branch and a file to change.
+4. Select **Create repository**.
+
+## Step 3: Open the first pull request
+
+1. In the repository, open **Source** and select `README.md`.
+2. Select **Edit**, add a line of text, and select **Commit**.
+3. In the commit dialog, tick **Create a pull request for this change**. If the dialog shows a branch name, change it to `feature/SHOP-12-readme` (optional, it shows the ticket key feature).
+4. Commit, then select **Create pull request** on the next screen.
+
+**What you should see:** nothing yet. There is only one pull request, so there is nothing to overlap with.
+
+## Step 4: Open a second pull request that changes the same file
+
+1. Go back to **Source**. Make sure the branch selector shows the main branch, and select `README.md` again.
+2. Select **Edit**, add a different line, and select **Commit**.
+3. Tick **Create a pull request for this change** again. Bitbucket creates a second branch.
+4. Commit, then select **Create pull request**.
+
+## Step 5: Check the result
+
+**On both pull requests:** within about 15 seconds, a comment from Lanemate appears. Reload the page if you don't see it.
+
+> Lanemate heads-up: this pull request overlaps with #1 by Your Name (both change README.md). Check with them before merging.
+
+The first pull request gets the matching comment about the second one.
+
+**On the Lanemate page:** in the repository's left sidebar, select **Apps → Lanemate**. The page lists both pull requests. Each one shows the author, the branch, the number of changed files, the Jira ticket key if the branch or title has one, and an **Overlap** marker with the number of the other pull request.
+
+## Step 6: Clear the overlap
+
+1. Merge or decline one of the two pull requests.
+2. Reload **Apps → Lanemate**.
+
+**What you should see:** only the other pull request is left, and it now says **No overlap**.
+
+## More things to try
+
+- **Same Jira ticket, different files.** Open two pull requests that change different files, and put the same key in both branch names or titles, for example `PROJ-7`. Lanemate warns both with "both work on PROJ-7".
+- **No overlap.** Open a pull request that changes a different file and has a different ticket key or none. It gets no comment and shows **No overlap**.
+- **New commits.** Push another commit to a pull request that was already warned. Lanemate doesn't repeat the comment, because each pair of pull requests is warned once.
+
+## If something doesn't work
+
+- **No comment appears.** Wait up to a minute and reload. Lanemate only sees pull requests that are opened or updated after it was installed, so push a new commit to a pull request that existed before the installation.
+- **No "Lanemate" entry under Apps.** Reload the repository page. If it is still missing, check **Workspace settings → Installed apps** to confirm that the installation finished.
+- **The Lanemate page is empty.** It lists open pull requests only, and only ones it has seen an event for (see the first point).
+
+## How it works
+
+- Bitbucket sends Lanemate an event when a pull request is opened, updated, merged, or declined (Forge `trigger` module).
+- For each opened or updated pull request, Lanemate reads the changed files through the Bitbucket diffstat API and looks for a Jira ticket key in the title and branch name. It saves this in Forge storage (`@forge/kvs`).
+- It compares the pull request with the other open pull requests of the same repository. Two pull requests overlap when they share a file or a ticket key. For each new overlapping pair it posts one comment on each pull request.
+- The Lanemate page is a Forge UI Kit `bitbucket:repoMainMenuPage`. It asks a Forge resolver for the repository's open pull requests and works out the overlaps from current data.
+
+Lanemate runs entirely on Atlassian Forge. It has no external servers and sends no data outside Atlassian.
+
+## For developers
+
+| Path | What it is |
+| --- | --- |
+| `manifest.yml` | The Forge modules, events, and permission scopes. |
+| `src/index.js` | The backend: event handlers, overlap detection, comments, and the resolver. |
+| `src/frontend/index.jsx` | The Lanemate repository page (UI Kit). |
+| `scripts/demo-reset.mjs` | Puts a demo repository into a clean state. |
+| `docs/demo-script.md` | The script for the demo video. |
+| `docs/releasing.md` | Versions, release stages, and how to release. |
+| `docs/adr/` | Architecture decisions. |
+
+To run your own copy, you need Node 22 or 24 and the Forge CLI (`npm install -g @forge/cli`):
+
+```
+npm install
+forge login
+forge register
+forge deploy
+forge install -p Bitbucket
+```
+
+`forge register` gives your copy its own app ID.
+
+Versions follow Semantic Versioning, and changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
+## Status of this guide
+
+The installation link in Step 1 is created in the Atlassian Developer Console after the app is deployed to the production environment. Until the link is added here, the app can only be installed with the Forge CLI as described under "For developers".

@@ -1,7 +1,13 @@
 {
   "name": "lanemate",
-  "version": "0.1.0",
+  "version": "0.1.0-beta.1",
   "private": true,
+  "scripts": {
+    "deploy:alpha": "forge deploy -e development",
+    "deploy:beta": "forge deploy -e staging",
+    "deploy:release": "forge deploy -e production",
+    "demo:reset": "node scripts/demo-reset.mjs"
+  },
   "volta": {
     "node": "24.24.0"
   },
