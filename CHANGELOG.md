@@ -4,12 +4,24 @@ All notable changes to Lanemate are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- The Lanemate page shows the overlapping pairs first, one card per pair, with both pull requests, both authors and the reason: the shared Jira ticket key, or the first three shared files and how many more there are (T25).
+- Pull request numbers on the page link to the pull request in Bitbucket (T25).
+- A Reload button, a summary of open pull requests and overlaps, and clearer loading, error and empty states (T25).
+- `GLOSSARY.md` with the project's terms: tracked pull request, ticket key, overlap, warning and Lanemate page (T25).
+
 ### Changed
 
+- The open pull requests on the Lanemate page are a table with the author, branch, ticket, file count and status. The page now receives only what it shows, and no longer the stored records with every file path (T25).
 - The rule that only open pull requests keep a record is written once in `src/lanemate.js`. It used to be repeated in the event handling, in the retry of unread files and in the page data. A record that cannot be deleted is now handled the same way everywhere: the failure is logged and the pull request counts as closed (T24).
 - The tracking module owns the shape of a record. The event handling hands it the facts of the event, and the module sets the state, keeps the last known files and marks a record whose files could not be read. Records from earlier versions are returned in the current shape, so the overlap rules no longer handle them. Stored data keeps its format (T24).
 - The Bitbucket module reads a pull request with one method, `getDetails`, in place of three. A state check now also fetches the author's display name; the name is still never stored (T24).
 - The tests of the event handling check outcomes through the tracking module and the posted comments. The storage key layout is pinned in `test/tracking.test.js` only (T24).
+
+### Fixed
+
+- A pull request whose files could not be read shows "Not read yet" on the Lanemate page. It used to show "0 files changed" (T25).
 
 ## [0.1.0-beta.4] - 2026-12-14
 

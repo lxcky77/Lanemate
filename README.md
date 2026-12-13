@@ -26,7 +26,7 @@ Lanemate is an Atlassian Forge app for Bitbucket Cloud. It warns developers when
 - **Same-file overlap.** Two open pull requests that change the same file both get a heads-up comment.
 - **Same-ticket overlap.** Two pull requests that carry the same Jira ticket key, such as `SHOP-12`, in their branch name or title are warned too, even when they change different files.
 - **One warning per pair.** New commits don't repeat the comment.
-- **An overview page.** The Lanemate page in the repository lists every open pull request and what it overlaps with.
+- **The Lanemate page.** A page in the repository shows the overlapping pairs with the reason for each, and lists every open pull request.
 - **Nothing leaves Atlassian.** Lanemate runs entirely on Forge, has no external servers and stores no personal data.
 
 ## Test guide
@@ -81,19 +81,19 @@ You don't need a Jira site. Lanemate reads Jira ticket keys such as `SHOP-12` fr
 
 The first pull request gets the matching comment about the second one.
 
-**On the Lanemate page:** in the repository's left sidebar, select **Apps → Lanemate**. The page lists both pull requests. Each one shows the author, the branch, the number of changed files, the Jira ticket key if the branch or title has one, and an **Overlap** marker with the number of the other pull request.
+**On the Lanemate page:** in the repository's left sidebar, select **Apps → Lanemate**. At the top, under **Overlaps**, a card names both pull requests, their authors and the reason, here the file they both change. Below it, the **Open pull requests** table lists both with the author, the branch, the Jira ticket key if the branch or title has one, the number of changed files, and the status **Overlaps with** and the number of the other pull request. The pull request numbers are links.
 
 ### Step 6: Clear the overlap
 
 1. Merge or decline one of the two pull requests.
 2. Reload **Apps → Lanemate**.
 
-**What you should see:** only the other pull request is left, and it now says **No overlap**.
+**What you should see:** only the other pull request is left. The **Overlaps** section says **No overlaps**, and the pull request's status is **Clear**.
 
 ### More things to try
 
 - **Same Jira ticket, different files.** Open two pull requests that change different files, and put the same key in both branch names or titles, for example `PROJ-7`. Lanemate warns both with "both work on PROJ-7".
-- **No overlap.** Open a pull request that changes a different file and has a different ticket key or none. It gets no comment and shows **No overlap**.
+- **No overlap.** Open a pull request that changes a different file and has a different ticket key or none. It gets no comment and its status is **Clear**.
 - **New commits.** Push another commit to a pull request that was already warned. Lanemate doesn't repeat the comment, because each pair of pull requests is warned once.
 
 ### If something doesn't work

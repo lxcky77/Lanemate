@@ -37,7 +37,7 @@ export const createMemoryBitbucket = () => {
     },
     getDetails: async (ref) => {
       const pr = enter('getDetails', ref);
-      return pr ? { author: pr.author, state: pr.state } : { author: null, state: null };
+      return pr ? { author: pr.author, state: pr.state, url: pr.url } : { author: null, state: null, url: null };
     },
     postComment: async (ref, text) => {
       const pr = enter('postComment', ref);
@@ -50,7 +50,12 @@ export const createMemoryBitbucket = () => {
 
     // Adds a fake pull request, or replaces the one with the same reference
     addPullRequest: ({ workspaceId, repoId, prId, files = [], author = null, state = 'OPEN' }) => {
-      pullRequests.set(idOf({ workspaceId, repoId, prId }), { files, author, state });
+      pullRequests.set(idOf({ workspaceId, repoId, prId }), {
+        files,
+        author,
+        state,
+        url: `https://bitbucket.test/pull-requests/${prId}`,
+      });
     },
     // Changes fields of a fake pull request: files, author or state
     updatePullRequest: (ref, changes) => {

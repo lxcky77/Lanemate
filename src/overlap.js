@@ -55,9 +55,12 @@ export const findOverlap = (a, b) => {
   return files.length > 0 ? { kind: 'files', files } : null;
 };
 
+// How many shared files a warning comment and the Lanemate page name
+export const NAMED_FILES = 3;
+
 // The short reason shown in a warning comment
 export const describeOverlap = (overlap) => {
   if (overlap.kind === 'ticket') return `both work on ${overlap.ticket}`;
-  const more = overlap.files.length > 3 ? ' and more' : '';
-  return `both change ${overlap.files.slice(0, 3).join(', ')}${more}`;
+  const more = overlap.files.length > NAMED_FILES ? ' and more' : '';
+  return `both change ${overlap.files.slice(0, NAMED_FILES).join(', ')}${more}`;
 };

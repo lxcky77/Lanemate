@@ -32,7 +32,7 @@ const storage = {
 const lanemate = createLanemate({ bitbucket, tracking: createTracking(storage) });
 
 const resolver = new Resolver();
-resolver.define('getActiveWork', lanemate.getActiveWork);
+resolver.define('getTrackedPullRequests', lanemate.getTrackedPullRequests);
 
 export const handler = resolver.getDefinitions();
 export const onPullRequest = lanemate.onPullRequest;

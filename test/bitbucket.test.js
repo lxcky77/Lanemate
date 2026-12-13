@@ -76,20 +76,26 @@ test('changed files are null when a page is refused or fails', async (t) => {
 
 test('author and state are read from the pull request', async (t) => {
   const { bitbucket, requests } = setup(t, [
-    ok({ author: { display_name: 'Ada' }, state: 'OPEN' }),
+    ok({ author: { display_name: 'Ada' }, state: 'OPEN', links: { html: { href: 'https://bitbucket.org/w/r/pull-requests/7' } } }),
   ]);
-  assert.deepEqual(await bitbucket.getDetails(REF), { author: 'Ada', state: 'OPEN' });
-  assert.deepEqual(requests.map((request) => request.path), [`${PR_PATH}?fields=author.display_name,state`]);
+  assert.deepEqual(await bitbucket.getDetails(REF), {
+    author: 'Ada',
+    state: 'OPEN',
+    url: 'https://bitbucket.org/w/r/pull-requests/7',
+  });
+  assert.deepEqual(requests.map((request) => request.path), [
+    `${PR_PATH}?fields=author.display_name,state,links.html.href`,
+  ]);
 });
 
 test('author and state are null when they cannot be read', async (t) => {
   const { bitbucket, errors } = setup(t, [refused(404), ok({})]);
-  assert.deepEqual(await bitbucket.getDetails(REF), { author: null, state: null });
+  assert.deepEqual(await bitbucket.getDetails(REF), { author: null, state: null, url: null });
   assert.deepEqual(errors.mock.calls.map((call) => call.arguments), [
     ['Lanemate: could not read pull request details', 7, 404],
   ]);
   // An answer without the fields is not a failure
-  assert.deepEqual(await bitbucket.getDetails(REF), { author: null, state: null });
+  assert.deepEqual(await bitbucket.getDetails(REF), { author: null, state: null, url: null });
   assert.equal(errors.mock.callCount(), 1);
 });
 
@@ -120,7 +126,7 @@ test('a comment is posted, and the caller learns whether Bitbucket accepted it',
 
 test('a reference that cannot be turned into a path fails like any other call', async (t) => {
   const { bitbucket, requests, errors } = setup(t, []);
-  assert.deepEqual(await bitbucket.getDetails({ prId: 7 }), { author: null, state: null });
+  assert.deepEqual(await bitbucket.getDetails({ prId: 7 }), { author: null, state: null, url: null });
   assert.equal(requests.length, 0);
   assert.equal(errors.mock.callCount(), 1);
 });

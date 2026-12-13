@@ -4,9 +4,9 @@
 // Interface. Every method takes a pull request reference { workspaceId, repoId, prId } (a stored
 // record has these fields, so a record can be passed), and no method throws:
 //   getChangedFiles(ref)    array of paths, or null when Bitbucket can't be read
-//   getDetails(ref)         { author, state } from one call: the author's display name and
-//                           OPEN, MERGED, DECLINED or SUPERSEDED; both null when the pull
-//                           request can't be read
+//   getDetails(ref)         { author, state, url } from one call: the author's display name,
+//                           OPEN, MERGED, DECLINED or SUPERSEDED, and the address of the pull
+//                           request in Bitbucket; all null when the pull request can't be read
 //   postComment(ref, text)  true when Bitbucket accepted the comment, false otherwise
 //
 // Two adapters satisfy this interface. This file is the implementation over Bitbucket's REST
@@ -77,13 +77,17 @@ export const createBitbucket = ({ request, route }) => {
     const result = await send(
       'read pull request details',
       ref,
-      () => route`${pullRequestPath(ref)}?fields=author.display_name,state`,
+      () => route`${pullRequestPath(ref)}?fields=author.display_name,state,links.html.href`,
       async (res) => {
         const data = await res.json();
-        return { author: data.author?.display_name || null, state: data.state || null };
+        return {
+          author: data.author?.display_name || null,
+          state: data.state || null,
+          url: data.links?.html?.href || null,
+        };
       }
     );
-    return result ?? { author: null, state: null };
+    return result ?? { author: null, state: null, url: null };
   };
 
   const postComment = async (ref, text) => {
