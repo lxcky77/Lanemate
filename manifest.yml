@@ -1,6 +1,6 @@
 modules:
-  jira:issuePanel:
-    - key: lanemate-issue-panel
+  bitbucket:repoMainMenuPage:
+    - key: lanemate-repo-page
       resource: main
       resolver:
         function: resolver
@@ -33,5 +33,7 @@ permissions:
     - read:pullrequest:bitbucket
     - write:pullrequest:bitbucket
     - read:repository:bitbucket
-    - read:jira-work
-    - write:comment:jira
+app:
+  runtime:
+    name: nodejs24.x
+  id: ari:cloud:ecosystem::app/f2f88e19-3e32-43ec-a66e-aeed9e16202f

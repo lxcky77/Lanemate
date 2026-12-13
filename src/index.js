@@ -66,12 +66,6 @@ export const onPullRequest = async (event) => {
         other,
         `Lanemate heads-up: pull request #${record.prId} by ${record.author} overlaps with this one (${reason}).`
       );
-      if (record.ticket) {
-        await postJiraComment(
-          record.ticket,
-          `Lanemate: pull request #${record.prId} overlaps with #${other.prId} (${reason}).`
-        );
-      }
     }
 
     await kvs.set(record.key, record);
@@ -173,22 +167,5 @@ const postPrComment = async (record, text) => {
     );
   if (!res.ok) {
     console.error('Lanemate: could not comment on pull request', record.prId, res.status);
-  }
-};
-
-const postJiraComment = async (issueKey, text) => {
-  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      body: {
-        type: 'doc',
-        version: 1,
-        content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
-      },
-    }),
-  });
-  if (!res.ok) {
-    console.error('Lanemate: could not comment on Jira issue', issueKey, res.status);
   }
 };
