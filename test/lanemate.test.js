@@ -15,7 +15,8 @@ const REPO = '{repo-1}';
 const setup = ({ wrap = (storage) => storage } = {}) => {
   const bitbucket = createMemoryBitbucket();
   const storage = createMemoryStorage();
-  const lanemate = createLanemate({ bitbucket, tracking: createTracking(wrap(storage)) });
+  const tracking = createTracking(wrap(storage));
+  const lanemate = createLanemate({ bitbucket, tracking });
 
   // Puts a pull request into the fake Bitbucket and returns the event Bitbucket sends for it
   const pullRequest = (prId, { files = [], author, title = `Change ${prId}`, branch = 'feature/change', state } = {}) => {
@@ -29,7 +30,12 @@ const setup = ({ wrap = (storage) => storage } = {}) => {
   const ref = (prId) => ({ workspaceId: WORKSPACE, repoId: REPO, prId });
   const page = () => lanemate.getActiveWork({ context: { extension: { repository: { uuid: REPO } } } });
 
-  return { bitbucket, storage, lanemate, pullRequest, ref, page };
+  // What Lanemate tracks now, read through the tracking module. How records and warnings are
+  // stored is pinned in test/tracking.test.js, not here.
+  const records = () => tracking.openIn(REPO);
+  const tracked = async () => (await records()).map((record) => record.prId);
+
+  return { bitbucket, lanemate, pullRequest, ref, page, records, tracked };
 };
 
 const WARNING_ON_2 =
@@ -97,14 +103,6 @@ test('a warning that could not be posted is posted on the next update', async ()
   assert.deepEqual(bitbucket.commentsOn(2), [WARNING_ON_2]);
 });
 
-test('a pair warned by an earlier version is not warned again', async () => {
-  const { bitbucket, storage, lanemate, pullRequest } = setup();
-  await storage.set('warned:pr:repo-1:1:pr:repo-1:2', true);
-  await lanemate.onPullRequest(pullRequest(1, { files: ['README.md'], author: 'Ada' }));
-  await lanemate.onPullRequest(pullRequest(2, { files: ['README.md'], author: 'Grace' }));
-  assert.deepEqual(bitbucket.comments, []);
-});
-
 test('when both warnings fail they are both posted on the next update, and never twice', async () => {
   const { bitbucket, lanemate, pullRequest } = setup();
   const first = pullRequest(1, { files: ['README.md'], author: 'Ada' });
@@ -140,7 +138,7 @@ const jittered = (seed) => (storage) => {
 };
 
 test('two overlapping pull requests arriving at the same moment get one warning each', async () => {
-  const { bitbucket, storage, lanemate, pullRequest } = setup();
+  const { bitbucket, lanemate, pullRequest } = setup();
   await Promise.all([
     lanemate.onPullRequest(pullRequest(1, { files: ['README.md'], author: 'Ada' })),
     lanemate.onPullRequest(pullRequest(2, { files: ['README.md'], author: 'Grace' })),
@@ -149,12 +147,6 @@ test('two overlapping pull requests arriving at the same moment get one warning 
   assert.equal(bitbucket.commentsOn(2).length, 1);
   assert.match(bitbucket.commentsOn(1)[0], /#2 by Grace/);
   assert.match(bitbucket.commentsOn(2)[0], /#1 by Ada/);
-  assert.deepEqual(storage.keys(), [
-    'pr:repo-1:1',
-    'pr:repo-1:2',
-    'warned:pr:repo-1:1:pr:repo-1:2:1',
-    'warned:pr:repo-1:1:pr:repo-1:2:2',
-  ]);
 });
 
 test('pull requests arriving at the same moment get one warning per pair, however the events interleave', async () => {
@@ -172,21 +164,21 @@ test('pull requests arriving at the same moment get one warning per pair, howeve
 });
 
 test('an event the app caused itself is ignored', async () => {
-  const { bitbucket, storage, lanemate, pullRequest } = setup();
+  const { bitbucket, lanemate, pullRequest, tracked } = setup();
   await lanemate.onPullRequest({ ...pullRequest(1, { files: ['README.md'] }), selfGenerated: true });
-  assert.deepEqual(storage.keys(), []);
+  assert.deepEqual(await tracked(), []);
   assert.deepEqual(bitbucket.calls, []);
 });
 
 // ---------- records ----------
 
-test('an open pull request is stored without the author name', async () => {
-  const { storage, lanemate, pullRequest } = setup();
+test('an open pull request is tracked without the author name', async () => {
+  const { lanemate, pullRequest, records } = setup();
   await lanemate.onPullRequest(
     pullRequest(1, { files: ['README.md'], author: 'Ada', title: 'PROJ-1 Add login', branch: 'feature/login' })
   );
-  assert.deepEqual(await storage.get('pr:repo-1:1'), {
-    key: 'pr:repo-1:1',
+  const [{ key, ...record }] = await records();
+  assert.deepEqual(record, {
     repoId: REPO,
     workspaceId: WORKSPACE,
     prId: 1,
@@ -197,43 +189,44 @@ test('an open pull request is stored without the author name', async () => {
     files: ['README.md'],
     state: 'OPEN',
   });
+  assert.equal(JSON.stringify(await records()).includes('Ada'), false);
 });
 
 test('an update for a merged pull request leaves no record and no warning', async () => {
-  const { bitbucket, storage, lanemate, pullRequest } = setup();
+  const { bitbucket, lanemate, pullRequest, tracked } = setup();
   await lanemate.onPullRequest(pullRequest(1, { files: ['README.md'], author: 'Ada' }));
   await lanemate.onPullRequest(pullRequest(2, { files: ['README.md'], author: 'Grace', state: 'MERGED' }));
-  assert.deepEqual(storage.keys(), ['pr:repo-1:1']);
+  assert.deepEqual(await tracked(), [1]);
   assert.deepEqual(bitbucket.comments, []);
 });
 
 test('a merged or declined pull request loses its record', async () => {
-  const { storage, lanemate, pullRequest } = setup();
+  const { lanemate, pullRequest, tracked } = setup();
   const event = pullRequest(1, { files: ['README.md'], author: 'Ada' });
   await lanemate.onPullRequest(event);
-  assert.deepEqual(storage.keys(), ['pr:repo-1:1']);
+  assert.deepEqual(await tracked(), [1]);
 
   await lanemate.onPullRequestClosed(event);
-  assert.deepEqual(storage.keys(), []);
+  assert.deepEqual(await tracked(), []);
 });
 
 test('files that could not be read are read again when another pull request arrives', async () => {
-  const { bitbucket, storage, lanemate, pullRequest } = setup();
+  const { bitbucket, lanemate, pullRequest, records } = setup();
   bitbucket.failNext('getChangedFiles');
   await lanemate.onPullRequest(pullRequest(1, { files: ['README.md'], author: 'Ada' }));
-  assert.deepEqual((await storage.get('pr:repo-1:1')).files, []);
-  assert.equal((await storage.get('pr:repo-1:1')).filesUnknown, true);
+  assert.deepEqual((await records())[0].files, []);
+  assert.equal((await records())[0].filesUnknown, true);
 
   await lanemate.onPullRequest(pullRequest(2, { files: ['README.md'], author: 'Grace' }));
-  const stored = await storage.get('pr:repo-1:1');
-  assert.deepEqual(stored.files, ['README.md']);
-  assert.equal('filesUnknown' in stored, false);
+  const [first] = await records();
+  assert.deepEqual(first.files, ['README.md']);
+  assert.equal('filesUnknown' in first, false);
   assert.deepEqual(bitbucket.commentsOn(1), [WARNING_ON_1]);
   assert.deepEqual(bitbucket.commentsOn(2), [WARNING_ON_2]);
 });
 
 test('a late update after the close event leaves no record and no warning', async () => {
-  const { bitbucket, storage, lanemate, pullRequest, ref } = setup();
+  const { bitbucket, lanemate, pullRequest, ref, tracked } = setup();
   await lanemate.onPullRequest(pullRequest(1, { files: ['README.md'], author: 'Ada' }));
   const event = pullRequest(2, { files: ['README.md'], author: 'Grace' });
   await lanemate.onPullRequest(event);
@@ -243,77 +236,47 @@ test('a late update after the close event leaves no record and no warning', asyn
   await lanemate.onPullRequestClosed(event);
   // The update was sent before the merge and arrives after the close event
   await lanemate.onPullRequest(event);
-  assert.deepEqual(storage.keys().filter((key) => key.startsWith('pr:')), ['pr:repo-1:1']);
+  assert.deepEqual(await tracked(), [1]);
   assert.equal(bitbucket.comments.length, commentsBefore);
 });
 
 test('a pull request closed while its files are read again does not come back', async () => {
-  const { bitbucket, storage, lanemate, pullRequest, ref } = setup();
+  const { bitbucket, lanemate, pullRequest, ref, tracked } = setup();
   bitbucket.failNext('getChangedFiles');
   await lanemate.onPullRequest(pullRequest(1, { files: ['README.md'], author: 'Ada' }));
   // #1 is merged, and its close event has not arrived yet
   bitbucket.updatePullRequest(ref(1), { state: 'MERGED' });
 
   await lanemate.onPullRequest(pullRequest(2, { files: ['README.md'], author: 'Grace' }));
-  assert.deepEqual(storage.keys(), ['pr:repo-1:2']);
+  assert.deepEqual(await tracked(), [2]);
   assert.deepEqual(bitbucket.comments, []);
 });
 
-test('records left by an earlier version are cleaned up when a pull request arrives', async () => {
-  const { bitbucket, storage, lanemate, pullRequest } = setup();
-  // Before 0.1.0-beta.2 a record held the author's name, and a closed one was kept
-  const old = (prId, more) => ({
-    key: `pr:repo-1:${prId}`,
-    repoId: REPO,
-    workspaceId: WORKSPACE,
-    prId,
-    title: `Change ${prId}`,
-    branch: 'feature/change',
-    ticket: null,
-    files: ['README.md'],
-    state: 'OPEN',
-    ...more,
+test('a closed pull request whose record cannot be deleted still gets no warning', async (t) => {
+  const failing = (storage) => ({
+    ...storage,
+    delete: async () => {
+      throw new Error('storage is down');
+    },
   });
-  pullRequest(1, { files: ['README.md'], author: 'Ada' });
-  await storage.set('pr:repo-1:1', old(1, { author: 'Ada' }));
-  await storage.set('pr:repo-1:3', old(3, { author: 'Linus', state: 'CLOSED' }));
-
-  await lanemate.onPullRequest(pullRequest(2, { files: ['README.md'], author: 'Grace' }));
-  assert.deepEqual(storage.keys().filter((key) => key.startsWith('pr:')), ['pr:repo-1:1', 'pr:repo-1:2']);
-  assert.deepEqual(await storage.get('pr:repo-1:1'), old(1));
-  // The old open record still counts for overlaps, and the closed one does not
-  assert.deepEqual(bitbucket.commentsOn(1), [WARNING_ON_1]);
-  assert.deepEqual(bitbucket.commentsOn(2), [WARNING_ON_2]);
-  assert.deepEqual(bitbucket.commentsOn(3), []);
-});
-
-test('the page cleans up records left by an earlier version', async () => {
-  const { storage, lanemate, pullRequest, page } = setup();
+  const { bitbucket, lanemate, pullRequest } = setup({ wrap: failing });
+  const errors = t.mock.method(console, 'error', () => {});
   await lanemate.onPullRequest(pullRequest(1, { files: ['README.md'], author: 'Ada' }));
-  const stored = await storage.get('pr:repo-1:1');
-  pullRequest(2, { files: ['other.js'], author: 'Grace' });
-  await storage.set('pr:repo-1:2', { ...stored, key: 'pr:repo-1:2', prId: 2, files: ['other.js'], author: 'An old name' });
-  await storage.set('pr:repo-1:3', { ...stored, key: 'pr:repo-1:3', prId: 3, state: 'CLOSED' });
-
-  const items = await page();
-  assert.deepEqual(items.map(({ prId, author }) => ({ prId, author })), [
-    { prId: 1, author: 'Ada' },
-    { prId: 2, author: 'Grace' },
-  ]);
-  assert.deepEqual(storage.keys(), ['pr:repo-1:1', 'pr:repo-1:2']);
-  assert.equal('author' in (await storage.get('pr:repo-1:2')), false);
+  await lanemate.onPullRequest(pullRequest(2, { files: ['README.md'], author: 'Grace', state: 'DECLINED' }));
+  assert.deepEqual(bitbucket.comments, []);
+  assert.equal(errors.mock.calls[0].arguments[0], 'Lanemate: could not delete closed pull request record');
 });
 
 // ---------- the Lanemate page ----------
 
 test('the page lists open pull requests with author and overlaps, and drops one that is no longer open', async () => {
-  const { bitbucket, storage, lanemate, pullRequest, ref, page } = setup();
+  const { bitbucket, lanemate, pullRequest, ref, page, tracked } = setup();
   await lanemate.onPullRequest(pullRequest(2, { files: ['README.md'], author: 'Grace' }));
   await lanemate.onPullRequest(pullRequest(1, { files: ['README.md'], author: 'Ada', branch: 'feature/PROJ-1-a' }));
   await lanemate.onPullRequest(pullRequest(3, { files: ['other.js'], author: 'Linus' }));
   // #3 is merged, and the close event never arrived
   bitbucket.updatePullRequest(ref(3), { state: 'MERGED' });
-  const authorReadsBefore = bitbucket.callsOf('getAuthorName').length;
+  const readsBefore = bitbucket.callsOf('getDetails').length;
 
   const items = await page();
   assert.deepEqual(
@@ -324,18 +287,15 @@ test('the page lists open pull requests with author and overlaps, and drops one 
     ]
   );
   // The record of #3 is gone, so it does not come back
-  assert.equal(await storage.get('pr:repo-1:3'), undefined);
-  assert.deepEqual(storage.keys().filter((key) => key.startsWith('pr:')), ['pr:repo-1:1', 'pr:repo-1:2']);
+  assert.deepEqual(await tracked(), [1, 2]);
   // One Bitbucket call per pull request
-  assert.equal(bitbucket.callsOf('getAuthorAndState').length, 3);
-  assert.equal(bitbucket.callsOf('getAuthorName').length, authorReadsBefore);
-  assert.equal(bitbucket.callsOf('getState').length, 3);
+  assert.equal(bitbucket.callsOf('getDetails').length - readsBefore, 3);
 });
 
 test('the page keeps a pull request whose author and state cannot be read', async () => {
   const { bitbucket, lanemate, pullRequest, page } = setup();
   await lanemate.onPullRequest(pullRequest(1, { files: ['README.md'], author: 'Ada' }));
-  bitbucket.failNext('getAuthorAndState');
+  bitbucket.failNext('getDetails');
 
   const items = await page();
   assert.deepEqual(items.map(({ prId, author, overlaps }) => ({ prId, author, overlaps })), [

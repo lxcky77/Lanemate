@@ -143,17 +143,6 @@ test('overlap is the same in both directions', () => {
   assert.deepEqual(findOverlap(a, b), findOverlap(b, a));
 });
 
-test('records saved before `tickets` existed still match', () => {
-  const old = { ticket: 'PROJ-1', files: ['src/login.js'] };
-  const oldWithoutTicket = { ticket: null, files: ['src/app.js'] };
-  const current = record('PROJ-1 PROJ-2 Add tests', 'feature/tests', ['src/app.js']);
-  assert.deepEqual(findOverlap(old, current), { kind: 'ticket', ticket: 'PROJ-1' });
-  assert.deepEqual(findOverlap(current, old), { kind: 'ticket', ticket: 'PROJ-1' });
-  assert.deepEqual(findOverlap(old, { ...old }), { kind: 'ticket', ticket: 'PROJ-1' });
-  assert.deepEqual(findOverlap(oldWithoutTicket, current), { kind: 'files', files: ['src/app.js'] });
-  assert.equal(findOverlap(old, oldWithoutTicket), null);
-});
-
 // ---------- wording ----------
 
 test('the file reason names up to three files', () => {

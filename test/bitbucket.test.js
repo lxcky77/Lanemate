@@ -76,34 +76,21 @@ test('changed files are null when a page is refused or fails', async (t) => {
 
 test('author and state are read from the pull request', async (t) => {
   const { bitbucket, requests } = setup(t, [
-    ok({ author: { display_name: 'Ada' } }),
-    ok({ state: 'MERGED' }),
     ok({ author: { display_name: 'Ada' }, state: 'OPEN' }),
   ]);
-  assert.equal(await bitbucket.getAuthorName(REF), 'Ada');
-  assert.equal(await bitbucket.getState(REF), 'MERGED');
-  assert.deepEqual(await bitbucket.getAuthorAndState(REF), { author: 'Ada', state: 'OPEN' });
-  assert.deepEqual(requests.map((request) => request.path), [
-    `${PR_PATH}?fields=author.display_name`,
-    `${PR_PATH}?fields=state`,
-    `${PR_PATH}?fields=author.display_name,state`,
-  ]);
+  assert.deepEqual(await bitbucket.getDetails(REF), { author: 'Ada', state: 'OPEN' });
+  assert.deepEqual(requests.map((request) => request.path), [`${PR_PATH}?fields=author.display_name,state`]);
 });
 
 test('author and state are null when they cannot be read', async (t) => {
-  const { bitbucket, errors } = setup(t, [refused(404), refused(403), refused(500), ok({}), ok({})]);
-  assert.equal(await bitbucket.getAuthorName(REF), null);
-  assert.equal(await bitbucket.getState(REF), null);
-  assert.deepEqual(await bitbucket.getAuthorAndState(REF), { author: null, state: null });
+  const { bitbucket, errors } = setup(t, [refused(404), ok({})]);
+  assert.deepEqual(await bitbucket.getDetails(REF), { author: null, state: null });
   assert.deepEqual(errors.mock.calls.map((call) => call.arguments), [
-    ['Lanemate: could not read pull request author', 7, 404],
-    ['Lanemate: could not read pull request state', 7, 403],
-    ['Lanemate: could not read pull request author and state', 7, 500],
+    ['Lanemate: could not read pull request details', 7, 404],
   ]);
   // An answer without the fields is not a failure
-  assert.equal(await bitbucket.getAuthorName(REF), null);
-  assert.deepEqual(await bitbucket.getAuthorAndState(REF), { author: null, state: null });
-  assert.equal(errors.mock.callCount(), 3);
+  assert.deepEqual(await bitbucket.getDetails(REF), { author: null, state: null });
+  assert.equal(errors.mock.callCount(), 1);
 });
 
 test('a comment is posted, and the caller learns whether Bitbucket accepted it', async (t) => {
@@ -133,7 +120,7 @@ test('a comment is posted, and the caller learns whether Bitbucket accepted it',
 
 test('a reference that cannot be turned into a path fails like any other call', async (t) => {
   const { bitbucket, requests, errors } = setup(t, []);
-  assert.equal(await bitbucket.getState({ prId: 7 }), null);
+  assert.deepEqual(await bitbucket.getDetails({ prId: 7 }), { author: null, state: null });
   assert.equal(requests.length, 0);
   assert.equal(errors.mock.callCount(), 1);
 });

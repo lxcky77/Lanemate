@@ -5,8 +5,8 @@
 //              request records and the once-per-pull-request warnings
 // src/index.js passes in the real ones; the tests pass in the in-memory ones.
 //
-// What stays here is the order of the Bitbucket calls relative to tracking. How records and
-// warning claims are stored is the tracking module's business.
+// What stays here is the order of the Bitbucket calls relative to tracking. What a record
+// looks like and how records and warning claims are stored is the tracking module's business.
 
 import { describeOverlap, findOverlap, findTickets } from './overlap.js';
 
@@ -21,21 +21,14 @@ export const createLanemate = ({ bitbucket, tracking }) => {
     const records = await tracking.openIn(repoUuid);
     // Author names are personal data, so they are read from Bitbucket here and never stored.
     // The state comes with the same call.
-    const details = await Promise.all(records.map((record) => bitbucket.getAuthorAndState(record)));
+    const details = await Promise.all(records.map((record) => bitbucket.getDetails(record)));
 
     const items = [];
     for (const [index, record] of records.entries()) {
-      const { author, state } = details[index];
       // A record can outlive its pull request when the state could not be read after an
-      // update. Such a pull request is left out and its record deleted. An unreadable state
-      // counts as open.
-      if (state && state !== 'OPEN') {
-        await tracking
-          .forget(record)
-          .catch((error) => console.error('Lanemate: could not delete closed pull request record', record.key, error));
-        continue;
-      }
-      items.push({ ...record, author: author || 'Unknown' });
+      // update. Such a pull request is left out.
+      if (await dropIfClosed(record, details[index])) continue;
+      items.push({ ...record, author: details[index].author || 'Unknown' });
     }
 
     // Overlaps are worked out here from the open records, so they never go stale
@@ -57,39 +50,20 @@ export const createLanemate = ({ bitbucket, tracking }) => {
       const title = pr.title?.value || '(no title)';
       const branch = pr.source?.branch || '';
       const ref = { workspaceId: event.workspace.uuid, repoId: event.repository.uuid, prId: pr.id };
-      const previous = await tracking.get(ref);
-
-      // If Bitbucket can't tell us the files right now, keep the last known list and mark the
-      // record, so the files are read again when another pull request is compared with it
-      const files = await bitbucket.getChangedFiles(ref);
-      const tickets = findTickets(title, branch);
-
-      const fields = {
-        repoId: ref.repoId,
-        workspaceId: ref.workspaceId,
-        prId: ref.prId,
-        title,
-        branch,
-        // Every key counts for overlaps. The page shows the first one.
-        tickets,
-        ticket: tickets[0] ?? null,
-        files: files ?? previous?.files ?? [],
-        state: 'OPEN',
-      };
-      if (files === null) fields.filesUnknown = true;
 
       // Save first, then compare. When two pull requests arrive at the same moment, the one
-      // that saves second is then sure to see the first.
-      const record = await tracking.track(fields);
+      // that saves second is then sure to see the first. `files` is null when Bitbucket can't
+      // tell us right now; the tracking module then keeps the last known list.
+      const record = await tracking.track({
+        ...ref,
+        title,
+        branch,
+        tickets: findTickets(title, branch),
+        files: await bitbucket.getChangedFiles(ref),
+      });
 
-      // An update can arrive after the pull request was merged or declined. The state is read
-      // after the save: if the close event came first, Bitbucket already says closed here; if
-      // it comes later, it deletes the record itself. An unreadable state counts as open.
-      const state = await bitbucket.getState(record);
-      if (state && state !== 'OPEN') {
-        await tracking.forget(record);
-        return;
-      }
+      // An update can arrive after the pull request was merged or declined
+      if (await dropIfClosed(record)) return;
 
       const others = (await tracking.openIn(record.repoId)).filter((other) => other.key !== record.key);
       let retries = 0;
@@ -126,6 +100,22 @@ export const createLanemate = ({ bitbucket, tracking }) => {
 
   // ---------- helpers ----------
 
+  // The one place for the rule that only open pull requests keep a record. Returns true, and
+  // deletes the record, when Bitbucket says the pull request is no longer open. Call it after
+  // every save: if the close event came before the save, Bitbucket already says closed here;
+  // if it comes later, it deletes the record itself. An unreadable state counts as open.
+  // `details` can be passed when the pull request was just read from Bitbucket anyway.
+  const dropIfClosed = async (record, details) => {
+    const { state } = details ?? (await bitbucket.getDetails(record));
+    if (!state || state === 'OPEN') return false;
+    // A record that can't be deleted now is deleted by the next event or page load that
+    // meets it. The pull request counts as closed either way.
+    await tracking
+      .forget(record)
+      .catch((error) => console.error('Lanemate: could not delete closed pull request record', record.key, error));
+    return true;
+  };
+
   // Posts one warning on each pull request of an overlapping pair, once per pull request.
   // The tracking module decides which of the two still needs its warning, and a comment that
   // could not be posted is tried again on a later update of either pull request.
@@ -139,7 +129,7 @@ export const createLanemate = ({ bitbucket, tracking }) => {
     // author's name is only read then
     const writeText = async (target) =>
       target === record
-        ? `Lanemate heads-up: this pull request overlaps with #${other.prId}${by(await bitbucket.getAuthorName(other))} (${reason}). Check with them before merging.`
+        ? `Lanemate heads-up: this pull request overlaps with #${other.prId}${by((await bitbucket.getDetails(other)).author)} (${reason}). Check with them before merging.`
         : `Lanemate heads-up: pull request #${record.prId}${by(recordAuthor)} overlaps with this one (${reason}).`;
 
     await tracking.warnEachOnce(record, other, async (target) =>
@@ -158,16 +148,9 @@ export const createLanemate = ({ bitbucket, tracking }) => {
     // module saves the files only when the record is still there and still lacks them.
     const filled = await tracking.fillInFiles(record, files);
     if (!filled) return null;
-    if (!filled.saved) return filled.record;
 
-    // A close event can still arrive between the tracking module's read and its save. As in
-    // onPullRequest, the state is read after the save so a closed pull request can't come back.
-    const state = await bitbucket.getState(filled.record);
-    if (state && state !== 'OPEN') {
-      await tracking.forget(filled.record);
-      return null;
-    }
-    return filled.record;
+    // A close event can still arrive between the tracking module's read and its save
+    return (await dropIfClosed(filled)) ? null : filled;
   };
 
   return { onPullRequest, onPullRequestClosed, getActiveWork };
