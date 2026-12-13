@@ -17,7 +17,7 @@ You don't need a Jira site. Lanemate reads Jira ticket keys such as `SHOP-12` fr
 
 1. Open the installation link:
 
-   **INSTALL LINK: not published yet (see "Status of this guide" at the end)**
+   **[Install Lanemate on Bitbucket](https://developer.atlassian.com/console/install/f2f88e19-3e32-43ec-a66e-aeed9e16202f?signature=AYABeL2cxyrGR9M7miO9ov6bsO4AAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBCktXCtNDTQCYljkChQH6tAAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDHFmcAwpxw7g56uMngIBEIA7Jqds3iNvACdD8tgxgAqrkPGq2yxvK9HPuUaTo0ogUd4n7NNiyR6E9smA38Myf4RMOWs3B1ntNDL7wP0AB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgEXjLBJ5%2B35YTHRik%2Fqq3L7AAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMRJ0F6s%2FcZr3pMAvtAgEQgDsYQOvsd8o4rjvDRO4D8BUrNixAL45U44ecog6BMybDICGZ5bodTaC%2FVaeaVWfNzwlOf0kcJQsI8N2SPQAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAdJSqs%2FtTkiDwsqevoS5oLAAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAyH%2FIqzW8NnpxkZEOgCARCAO9jgZe62lH9T8Cd0MsPx4GQLHvug%2FDvuN6Qhe9PIj8c4ICdzOOv%2FpEkAASkpfE9Zd%2B2aLP71XuuzMxwUAgAAAAAMAAAQAAAAAAAAAAAAAAAAABa8lXATGE2DT0NumulIBvD%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADI1EhujWSTwH46L9Egrxy3ZV25yKN%2FykcF9mRjhUNXGF6IG92VNEl5e9vuy72FraIJOBaZd6s9itTMDR9yQAWCkYCE%3D&product=bitbucket)**
 
 2. Sign in to Atlassian if asked.
 3. Choose **Bitbucket**, then pick your workspace.
@@ -111,7 +111,3 @@ forge install -p Bitbucket
 `forge register` gives your copy its own app ID.
 
 Versions follow Semantic Versioning, and changes are listed in [CHANGELOG.md](CHANGELOG.md).
-
-## Status of this guide
-
-The installation link in Step 1 is created in the Atlassian Developer Console after the app is deployed to the production environment. Until the link is added here, the app can only be installed with the Forge CLI as described under "For developers".
