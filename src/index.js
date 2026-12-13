@@ -1,8 +1,8 @@
 import Resolver from '@forge/resolver';
 import api, { route } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs';
+import { describeOverlap, findOverlap, findTickets } from './overlap.js';
 
-const TICKET_PATTERN = /[A-Z][A-Z0-9]+-\d+/;
 const MAX_DIFFSTAT_PAGES = 10;
 
 const resolver = new Resolver();
@@ -20,7 +20,7 @@ resolver.define('getActiveWork', async ({ context }) => {
       ...item,
       author: authors[index] || 'Unknown',
       overlaps: items
-        .filter((other) => other.key !== item.key && overlapReason(item, other))
+        .filter((other) => other.key !== item.key && findOverlap(item, other))
         .map((other) => other.prId),
     }))
     .sort((a, b) => a.prId - b.prId);
@@ -40,6 +40,7 @@ export const onPullRequest = async (event) => {
 
     // If Bitbucket can't tell us the files right now, keep the last known list
     const files = await getChangedFiles(event.workspace.uuid, event.repository.uuid, pr.id);
+    const tickets = findTickets(title, branch);
 
     const record = {
       key,
@@ -48,7 +49,9 @@ export const onPullRequest = async (event) => {
       prId: pr.id,
       title,
       branch,
-      ticket: findTicket(`${title} ${branch}`),
+      // Every key counts for overlaps. The page shows the first one.
+      tickets,
+      ticket: tickets[0] ?? null,
       files: files ?? previous?.files ?? [],
       state: 'OPEN',
     };
@@ -93,15 +96,11 @@ const recordKey = (repoId, prId) => `${repoPrefix(repoId)}${prId}`;
 // Bitbucket UUIDs must be wrapped in braces in API paths
 const braces = (id) => (id.startsWith('{') ? id : `{${id}}`);
 
-const findTicket = (text) => {
-  const match = text.match(TICKET_PATTERN);
-  return match ? match[0] : null;
-};
-
 // Posts one warning on each pull request of an overlapping pair, once per pair
 const handlePair = async (record, other, recordAuthor) => {
-  const reason = overlapReason(record, other);
-  if (!reason) return;
+  const overlap = findOverlap(record, other);
+  if (!overlap) return;
+  const reason = describeOverlap(overlap);
 
   // Warn each pair only once, even if a pull request gets new commits later
   // FAIL_IF_EXISTS makes the claim atomic, so two events arriving at once can't both warn
@@ -197,17 +196,6 @@ const loadOpenRecords = async (repoId) => {
     cursor = page.nextCursor;
   } while (cursor);
   return records;
-};
-
-// Returns a short reason when two pull requests overlap, otherwise null
-const overlapReason = (a, b) => {
-  if (a.ticket && a.ticket === b.ticket) {
-    return `both work on ${a.ticket}`;
-  }
-  const shared = a.files.filter((file) => b.files.includes(file));
-  if (shared.length === 0) return null;
-  const more = shared.length > 3 ? ' and more' : '';
-  return `both change ${shared.slice(0, 3).join(', ')}${more}`;
 };
 
 const postPrComment = async (record, text) => {
