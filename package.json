@@ -3,6 +3,7 @@
   "version": "0.1.0-beta.2",
   "private": true,
   "scripts": {
+    "test": "node --test",
     "deploy:alpha": "forge deploy -e development",
     "deploy:beta": "forge deploy -e staging",
     "deploy:release": "forge deploy -e production",

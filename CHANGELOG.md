@@ -7,6 +7,17 @@ All notable changes to Lanemate are listed here. The format follows [Keep a Chan
 ### Added
 
 - The installation link in README Step 1 (T13).
+- Automated tests for the overlap rules. Run them with `npm test` (T18).
+
+### Changed
+
+- The overlap rules now live in one module, `src/overlap.js`. The warning comments and the Lanemate page keep their wording (T18).
+- Every Jira ticket key in the title and the branch name counts, not only the first. Two pull requests overlap by ticket when they share at least one key. The Lanemate page shows the first key (T18).
+- A ticket key in a branch name counts in any letter case when it starts the branch name or follows a `/`: `feature/proj-1-login` carries PROJ-1 (T18).
+
+### Fixed
+
+- Technical terms such as UTF-8, SHA-256 and ISO-8601 are no longer read as ticket keys, and a key must stand alone: `XPROJ-1` carries no key (T18).
 
 ## [0.1.0-beta.2] - 2026-12-13
 
