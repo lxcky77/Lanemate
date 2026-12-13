@@ -3,7 +3,10 @@ import api, { route } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs';
 import { describeOverlap, findOverlap, findTickets } from './overlap.js';
 
+const DIFFSTAT_PAGE_LENGTH = 100;
 const MAX_DIFFSTAT_PAGES = 10;
+// How many records with unknown files one event reads again at most
+const MAX_FILE_RETRIES = 5;
 
 const resolver = new Resolver();
 
@@ -38,7 +41,8 @@ export const onPullRequest = async (event) => {
     const key = recordKey(event.repository.uuid, pr.id);
     const previous = await kvs.get(key);
 
-    // If Bitbucket can't tell us the files right now, keep the last known list
+    // If Bitbucket can't tell us the files right now, keep the last known list and mark the
+    // record, so the files are read again when another pull request is compared with it
     const files = await getChangedFiles(event.workspace.uuid, event.repository.uuid, pr.id);
     const tickets = findTickets(title, branch);
 
@@ -55,6 +59,7 @@ export const onPullRequest = async (event) => {
       files: files ?? previous?.files ?? [],
       state: 'OPEN',
     };
+    if (files === null) record.filesUnknown = true;
 
     // Save first, then compare. When two pull requests arrive at the same moment, the one
     // that saves second is then sure to see the first.
@@ -70,10 +75,19 @@ export const onPullRequest = async (event) => {
     }
 
     const others = (await loadOpenRecords(record.repoId)).filter((other) => other.key !== key);
+    let retries = 0;
     for (const other of others) {
       // One failed pair must not stop the others
       try {
-        await handlePair(record, other, pr.author?.displayName);
+        let current = other;
+        // The cap keeps one event from fanning out into many Bitbucket calls. The records
+        // left over are read again by a later event.
+        if (other.filesUnknown && retries < MAX_FILE_RETRIES) {
+          retries++;
+          current = await retryChangedFiles(other);
+          if (!current) continue;
+        }
+        await handlePair(record, current, pr.author?.displayName);
       } catch (error) {
         console.error('Lanemate: could not handle overlap', record.key, other.key, error);
       }
@@ -202,6 +216,34 @@ const getPullRequestState = async (record) => {
   }
 };
 
+// Reads again the files of a record whose files could not be read earlier. Returns the record
+// to compare with, or null when the pull request is no longer open. A failed read leaves the
+// record as it is.
+const retryChangedFiles = async (record) => {
+  const files = await getChangedFiles(record.workspaceId, record.repoId, record.prId);
+  if (files === null) return record;
+
+  // The stored record is read again just before saving: a close event may have deleted it,
+  // or a newer update may have replaced it while Bitbucket was being read
+  const stored = await kvs.get(record.key);
+  if (!stored || stored.state !== 'OPEN') return null;
+  // Records saved before 0.1.0-beta.2 held the author's name
+  const { author, filesUnknown, ...rest } = stored;
+  if (!filesUnknown) return rest;
+
+  const fresh = { ...rest, files };
+  await kvs.set(fresh.key, fresh);
+
+  // A close event can still arrive between the read above and the save. As in
+  // onPullRequest, the state is read after the save so a closed pull request can't come back.
+  const state = await getPullRequestState(fresh);
+  if (state && state !== 'OPEN') {
+    await kvs.delete(fresh.key);
+    return null;
+  }
+  return fresh;
+};
+
 // Returns the changed file paths, or null when Bitbucket can't be read
 const getChangedFiles = async (workspaceId, repoId, prId) => {
   const files = new Set();
@@ -210,7 +252,7 @@ const getChangedFiles = async (workspaceId, repoId, prId) => {
       const res = await api
         .asApp()
         .requestBitbucket(
-          route`/2.0/repositories/${braces(workspaceId)}/${braces(repoId)}/pullrequests/${prId}/diffstat?pagelen=100&page=${page}`
+          route`/2.0/repositories/${braces(workspaceId)}/${braces(repoId)}/pullrequests/${prId}/diffstat?pagelen=${DIFFSTAT_PAGE_LENGTH}&page=${page}`
         );
       if (!res.ok) {
         console.error('Lanemate: could not read changed files', prId, res.status);
@@ -222,6 +264,10 @@ const getChangedFiles = async (workspaceId, repoId, prId) => {
         if (entry.old?.path) files.add(entry.old.path);
       }
       if (!data.next) break;
+      if (page === MAX_DIFFSTAT_PAGES) {
+        // Bitbucket has more pages than Lanemate reads. The rest of the files is not compared.
+        console.warn('Lanemate: changed files of pull request', prId, 'cut off at', files.size, 'files');
+      }
     }
   } catch (error) {
     console.error('Lanemate: could not read changed files', prId, error);
