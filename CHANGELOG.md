@@ -4,6 +4,13 @@ All notable changes to Lanemate are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- The rule that only open pull requests keep a record is written once in `src/lanemate.js`. It used to be repeated in the event handling, in the retry of unread files and in the page data. A record that cannot be deleted is now handled the same way everywhere: the failure is logged and the pull request counts as closed (T24).
+- The tracking module owns the shape of a record. The event handling hands it the facts of the event, and the module sets the state, keeps the last known files and marks a record whose files could not be read. Records from earlier versions are returned in the current shape, so the overlap rules no longer handle them. Stored data keeps its format (T24).
+- The Bitbucket module reads a pull request with one method, `getDetails`, in place of three. A state check now also fetches the author's display name; the name is still never stored (T24).
+- The tests of the event handling check outcomes through the tracking module and the posted comments. The storage key layout is pinned in `test/tracking.test.js` only (T24).
+
 ## [0.1.0-beta.4] - 2026-12-14
 
 The backend is restructured into tested modules, and the repository gets a license, a logo, contributor files and CI. Behaviour is unchanged apart from the Lanemate page dropping pull requests that are no longer open.

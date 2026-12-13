@@ -40,20 +40,14 @@ export const findTickets = (title, branch) => {
   return [...new Set(found)].filter(isTicket);
 };
 
-// Records saved before `tickets` existed hold only `ticket`
-const ticketsOf = (record) => {
-  if (Array.isArray(record.tickets)) return record.tickets;
-  return record.ticket ? [record.ticket] : [];
-};
-
 // Decides whether two pull request records overlap. Returns
 //   { kind: 'ticket', ticket }  when they share a ticket key (the first shared key),
 //   { kind: 'files', files }    when they change the same files (all shared paths),
 //   null                        when they do not overlap.
 // A shared ticket comes before shared files.
 export const findOverlap = (a, b) => {
-  const otherTickets = ticketsOf(b);
-  const ticket = ticketsOf(a).find((key) => otherTickets.includes(key));
+  const otherTickets = b.tickets || [];
+  const ticket = (a.tickets || []).find((key) => otherTickets.includes(key));
   if (ticket) return { kind: 'ticket', ticket };
 
   const otherFiles = b.files || [];

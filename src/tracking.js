@@ -5,16 +5,20 @@
 //
 // Interface. A pull request reference is { repoId, prId }; a record has these fields, so a
 // record can be passed wherever a reference is asked for. `record.key` identifies a record
-// and is the same for every record of one pull request.
-//   get(ref)                        the stored record as it is, or undefined
-//   track(fields)                   saves the record of a pull request, replacing an older
-//                                   one, and returns it with its `key`
+// and is the same for every record of one pull request. The module owns the shape of a
+// record: callers hand in facts and read records, and never build one.
+//   track(facts)                    saves the record of an open pull request, replacing an
+//                                   older one, and returns it. The facts are { repoId,
+//                                   workspaceId, prId, title, branch, tickets, files }.
+//                                   `files` is null when they could not be read: the record
+//                                   then keeps the last known files and is marked with
+//                                   `filesUnknown`
 //   forget(ref)                     deletes the record; no error when there is none
 //   openIn(repoId)                  every open record of a repository
 //   fillInFiles(ref, files)         saves freshly read files into a record whose files were
-//                                   unknown: null when the record is gone, otherwise
-//                                   { record, saved }, where saved is false when a newer
-//                                   update had already filled them in
+//                                   unknown, and returns the record as it is stored now (a
+//                                   newer update may have filled them in already), or null
+//                                   when the record is gone
 //   warnEachOnce(record, other, post)
 //                                   calls post(target) for each pull request of the pair
 //                                   that has not been warned about it yet, `record` first.
@@ -38,13 +42,42 @@ const unbrace = (id) => id.replace(/[{}]/g, '');
 const repoPrefix = (repoId) => `pr:${unbrace(repoId)}:`;
 const keyOf = (ref) => `${repoPrefix(ref.repoId)}${ref.prId}`;
 
-export const createTracking = (storage) => {
-  const get = (ref) => storage.get(keyOf(ref));
+// A stored record in the shape of the current version. Records saved before 0.1.0-beta.2
+// held the author's name, and records saved before 0.1.0-beta.3 held one `ticket` and no
+// `tickets`.
+const inCurrentShape = (stored) => {
+  const { author, ...record } = stored;
+  if (!Array.isArray(record.tickets)) record.tickets = record.ticket ? [record.ticket] : [];
+  return record;
+};
 
+export const createTracking = (storage) => {
   // A plain save: the newest event of a pull request wins
-  const track = async (fields) => {
-    const record = { key: keyOf(fields), ...fields };
-    await storage.set(record.key, record);
+  const track = async ({ repoId, workspaceId, prId, title, branch, tickets, files }) => {
+    const key = keyOf({ repoId, prId });
+    const record = {
+      key,
+      repoId,
+      workspaceId,
+      prId,
+      title,
+      branch,
+      // Every key counts for overlaps. `ticket` is the first one.
+      tickets,
+      ticket: tickets[0] ?? null,
+      files,
+      // Only open pull requests have a record. Earlier versions kept closed ones, and the
+      // field tells the two apart.
+      state: 'OPEN',
+    };
+    if (files === null) {
+      // The files could not be read: keep the last known list, and mark the record so the
+      // files are read again when another pull request is compared with it
+      const previous = await storage.get(key);
+      record.files = previous?.files ?? [];
+      record.filesUnknown = true;
+    }
+    await storage.set(key, record);
     return record;
   };
 
@@ -61,8 +94,7 @@ export const createTracking = (storage) => {
       const page = await storage.queryPrefix(repoPrefix(repoId), cursor);
       for (const { key, value } of page.results) {
         if (value && value.state === 'OPEN') {
-          // Records saved before 0.1.0-beta.2 held the author's name
-          const { author, ...record } = value;
+          const record = inCurrentShape(value);
           if ('author' in value) {
             // Rewrite the stored record without the name. A plain set is enough here: only
             // records from before 0.1.0-beta.2 have the field, and every save since then writes
@@ -91,13 +123,12 @@ export const createTracking = (storage) => {
     // or a newer update may have replaced it while Bitbucket was being read
     const stored = await storage.get(keyOf(ref));
     if (!stored || stored.state !== 'OPEN') return null;
-    // Records saved before 0.1.0-beta.2 held the author's name
-    const { author, filesUnknown, ...rest } = stored;
-    if (!filesUnknown) return { record: rest, saved: false };
+    const { filesUnknown, ...rest } = inCurrentShape(stored);
+    if (!filesUnknown) return rest;
 
     const record = { ...rest, files };
     await storage.set(keyOf(ref), record);
-    return { record, saved: true };
+    return record;
   };
 
   const warnEachOnce = async (record, other, post) => {
@@ -142,5 +173,5 @@ export const createTracking = (storage) => {
     }
   };
 
-  return { get, track, forget, openIn, fillInFiles, warnEachOnce };
+  return { track, forget, openIn, fillInFiles, warnEachOnce };
 };

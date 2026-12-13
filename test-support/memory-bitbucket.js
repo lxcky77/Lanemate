@@ -4,7 +4,7 @@
 // It lives outside test/ because `node --test` runs every file under test/ as a test file,
 // and outside src/ so it is never part of the Forge function.
 
-const METHODS = ['getChangedFiles', 'getAuthorName', 'getState', 'getAuthorAndState', 'postComment'];
+const METHODS = ['getChangedFiles', 'getDetails', 'postComment'];
 
 const idOf = (ref) => `${ref.workspaceId}/${ref.repoId}/${ref.prId}`;
 
@@ -35,16 +35,8 @@ export const createMemoryBitbucket = () => {
       const pr = enter('getChangedFiles', ref);
       return pr ? [...pr.files] : null;
     },
-    getAuthorName: async (ref) => {
-      const pr = enter('getAuthorName', ref);
-      return pr ? pr.author : null;
-    },
-    getState: async (ref) => {
-      const pr = enter('getState', ref);
-      return pr ? pr.state : null;
-    },
-    getAuthorAndState: async (ref) => {
-      const pr = enter('getAuthorAndState', ref);
+    getDetails: async (ref) => {
+      const pr = enter('getDetails', ref);
       return pr ? { author: pr.author, state: pr.state } : { author: null, state: null };
     },
     postComment: async (ref, text) => {

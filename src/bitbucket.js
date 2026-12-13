@@ -4,9 +4,9 @@
 // Interface. Every method takes a pull request reference { workspaceId, repoId, prId } (a stored
 // record has these fields, so a record can be passed), and no method throws:
 //   getChangedFiles(ref)    array of paths, or null when Bitbucket can't be read
-//   getAuthorName(ref)      the author's display name, or null
-//   getState(ref)           OPEN, MERGED, DECLINED or SUPERSEDED, or null
-//   getAuthorAndState(ref)  { author, state } from one call; both null when it can't be read
+//   getDetails(ref)         { author, state } from one call: the author's display name and
+//                           OPEN, MERGED, DECLINED or SUPERSEDED; both null when the pull
+//                           request can't be read
 //   postComment(ref, text)  true when Bitbucket accepted the comment, false otherwise
 //
 // Two adapters satisfy this interface. This file is the implementation over Bitbucket's REST
@@ -73,25 +73,9 @@ export const createBitbucket = ({ request, route }) => {
     return [...files];
   };
 
-  const getAuthorName = (ref) =>
-    send(
-      'read pull request author',
-      ref,
-      () => route`${pullRequestPath(ref)}?fields=author.display_name`,
-      async (res) => (await res.json()).author?.display_name || null
-    );
-
-  const getState = (ref) =>
-    send(
-      'read pull request state',
-      ref,
-      () => route`${pullRequestPath(ref)}?fields=state`,
-      async (res) => (await res.json()).state || null
-    );
-
-  const getAuthorAndState = async (ref) => {
+  const getDetails = async (ref) => {
     const result = await send(
-      'read pull request author and state',
+      'read pull request details',
       ref,
       () => route`${pullRequestPath(ref)}?fields=author.display_name,state`,
       async (res) => {
@@ -117,5 +101,5 @@ export const createBitbucket = ({ request, route }) => {
     return posted === true;
   };
 
-  return { getChangedFiles, getAuthorName, getState, getAuthorAndState, postComment };
+  return { getChangedFiles, getDetails, postComment };
 };
