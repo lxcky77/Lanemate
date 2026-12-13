@@ -84,6 +84,8 @@ The first pull request gets the matching comment about the second one.
 
 Lanemate runs entirely on Atlassian Forge. It has no external servers and sends no data outside Atlassian.
 
+Lanemate stores no personal data. For each open pull request it keeps the title, the branch name, the ticket key and the changed file paths in Forge storage, and it deletes them when the pull request is merged or declined. Author names are read from Bitbucket when they are shown and are not saved.
+
 ## For developers
 
 | Path | What it is |

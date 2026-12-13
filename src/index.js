@@ -12,10 +12,13 @@ resolver.define('getActiveWork', async ({ context }) => {
   const repoUuid = context?.extension?.repository?.uuid;
   if (!repoUuid) return [];
   const items = await loadOpenRecords(repoUuid);
+  // Author names are personal data, so they are read from Bitbucket here and never stored
+  const authors = await Promise.all(items.map((item) => getAuthorName(item)));
   // Overlaps are worked out here from the open records, so they never go stale
   return items
-    .map((item) => ({
+    .map((item, index) => ({
       ...item,
+      author: authors[index] || 'Unknown',
       overlaps: items
         .filter((other) => other.key !== item.key && overlapReason(item, other))
         .map((other) => other.prId),
@@ -45,7 +48,6 @@ export const onPullRequest = async (event) => {
       prId: pr.id,
       title,
       branch,
-      author: pr.author?.displayName || 'Unknown',
       ticket: findTicket(`${title} ${branch}`),
       files: files ?? previous?.files ?? [],
       state: 'OPEN',
@@ -59,7 +61,7 @@ export const onPullRequest = async (event) => {
     for (const other of others) {
       // One failed pair must not stop the others
       try {
-        await handlePair(record, other);
+        await handlePair(record, other, pr.author?.displayName);
       } catch (error) {
         console.error('Lanemate: could not handle overlap', record.key, other.key, error);
       }
@@ -73,10 +75,9 @@ export const onPullRequest = async (event) => {
 export const onPullRequestClosed = async (event) => {
   try {
     const key = recordKey(event.repository.uuid, event.pullrequest.id);
-    const record = await kvs.get(key);
-    if (record) {
-      await kvs.set(key, { ...record, state: 'CLOSED' });
-    }
+    // Nothing about a closed pull request is kept. The "warned" pair keys stay, and they
+    // hold only repository and pull request ids.
+    await kvs.delete(key);
   } catch (error) {
     console.error('Lanemate: could not close pull request record', error);
   }
@@ -98,7 +99,7 @@ const findTicket = (text) => {
 };
 
 // Posts one warning on each pull request of an overlapping pair, once per pair
-const handlePair = async (record, other) => {
+const handlePair = async (record, other, recordAuthor) => {
   const reason = overlapReason(record, other);
   if (!reason) return;
 
@@ -115,14 +116,35 @@ const handlePair = async (record, other) => {
     return;
   }
 
+  const by = (name) => (name ? ` by ${name}` : '');
+  const otherAuthor = await getAuthorName(other);
   await postPrComment(
     record,
-    `Lanemate heads-up: this pull request overlaps with #${other.prId} by ${other.author} (${reason}). Check with them before merging.`
+    `Lanemate heads-up: this pull request overlaps with #${other.prId}${by(otherAuthor)} (${reason}). Check with them before merging.`
   );
   await postPrComment(
     other,
-    `Lanemate heads-up: pull request #${record.prId} by ${record.author} overlaps with this one (${reason}).`
+    `Lanemate heads-up: pull request #${record.prId}${by(recordAuthor)} overlaps with this one (${reason}).`
   );
+};
+
+// Reads the author's display name from Bitbucket, or returns null when it can't be read
+const getAuthorName = async (record) => {
+  try {
+    const res = await api
+      .asApp()
+      .requestBitbucket(
+        route`/2.0/repositories/${braces(record.workspaceId)}/${braces(record.repoId)}/pullrequests/${record.prId}?fields=author.display_name`
+      );
+    if (!res.ok) {
+      console.error('Lanemate: could not read pull request author', record.prId, res.status);
+      return null;
+    }
+    return (await res.json()).author?.display_name || null;
+  } catch (error) {
+    console.error('Lanemate: could not read pull request author', record.prId, error);
+    return null;
+  }
 };
 
 // Returns the changed file paths, or null when Bitbucket can't be read
@@ -162,8 +184,15 @@ const loadOpenRecords = async (repoId) => {
     let query = kvs.query().where('key', WhereConditions.beginsWith(repoPrefix(repoId))).limit(100);
     if (cursor) query = query.cursor(cursor);
     const page = await query.getMany();
-    for (const { value } of page.results) {
-      if (value && value.state === 'OPEN') records.push(value);
+    for (const { key, value } of page.results) {
+      if (value && value.state === 'OPEN') {
+        // Records saved before 0.1.0-beta.2 held the author's name
+        const { author, ...record } = value;
+        records.push(record);
+      } else {
+        // Records of closed pull requests left over from before 0.1.0-beta.2
+        await kvs.delete(key).catch((error) => console.error('Lanemate: could not delete old record', key, error));
+      }
     }
     cursor = page.nextCursor;
   } while (cursor);
