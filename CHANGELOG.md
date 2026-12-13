@@ -6,6 +6,23 @@ All notable changes to Lanemate are listed here. The format follows [Keep a Chan
 
 ### Added
 
+- Automated tests for the pull request event handling and the Lanemate page data, run against an in-memory adapter of Bitbucket (`test-support/`), and tests for the Bitbucket module itself (T21).
+
+### Changed
+
+- Every Bitbucket call about a pull request now goes through one module, `src/bitbucket.js`, which holds the paths, the paging, the status check and the error logging once. The event handling moved to `src/lanemate.js` and receives Bitbucket and storage as dependencies; `src/index.js` only wires the Forge ones. Warnings and the Lanemate page behave as before (T21).
+- The Lanemate page reads the author and the state of each pull request in one Bitbucket call (T21).
+
+### Fixed
+
+- A pull request that is no longer open but still has a record, because its state could not be read after an update, is left out of the Lanemate page, and the page deletes its record (T21).
+
+## [0.1.0-beta.3] - 2026-12-13
+
+Fixes from the code review of 13 December, and the first automated tests.
+
+### Added
+
 - The installation link in README Step 1 (T13).
 - Automated tests for the overlap rules. Run them with `npm test` (T18).
 
