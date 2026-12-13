@@ -1,0 +1,40 @@
+name: Bug report
+description: Something in Lanemate doesn't work as described.
+labels: [bug, needs-triage]
+body:
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do?
+      description: The steps that lead to the problem, for example which pull requests you opened and what they changed.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+      description: Add a screenshot of the pull request or the Lanemate page if it helps. Remove anything private first.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does it show?
+      options:
+        - Warning comment on a pull request
+        - Lanemate page in the repository
+        - Installation
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Lanemate version
+      description: If you know it, for example 0.1.0-beta.2.

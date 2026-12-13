@@ -8,6 +8,10 @@ All notable changes to Lanemate are listed here. The format follows [Keep a Chan
 
 - The installation link in README Step 1 (T13).
 - Automated tests for the overlap rules. Run them with `npm test` (T18).
+- An MIT license (T23).
+- A logo, banners and a social preview image in `docs/assets/`, and a new top section in the README with badges, an install button and a feature list (T23).
+- `CONTRIBUTING.md`, `SECURITY.md`, issue forms for bug reports and feature requests, and a pull request template (T23).
+- A CI workflow that runs the tests on every push to `main` and on every pull request (T23).
 - Automated tests for the pull request event handling and the Lanemate page data, run against an in-memory adapter of Bitbucket (`test-support/`), and tests for the Bitbucket module itself (T21).
 
 ### Changed
@@ -17,6 +21,7 @@ All notable changes to Lanemate are listed here. The format follows [Keep a Chan
 - A ticket key in a branch name counts in any letter case when it starts the branch name or follows a `/`: `feature/proj-1-login` carries PROJ-1 (T18).
 - The demo reset script (`scripts/demo-reset.mjs`) refuses to reset any repository other than `lxcky/lanemate-demo` unless `--yes-decline-all` is passed, because it declines every open pull request there. `--status` needs no flag (T20).
 - Section 4 of the plan describes the storage and the backend as they are now (T20).
+- The build plan moved from `LANEMATE_PLAN.md` to `docs/plan.md`, and the test guide is now one section of the README (T23).
 - Every Bitbucket call about a pull request now goes through one module, `src/bitbucket.js`, which holds the paths, the paging, the status check and the error logging once. The event handling moved to `src/lanemate.js` and receives Bitbucket and storage as dependencies; `src/index.js` only wires the Forge ones. Warnings and the Lanemate page behave as before (T21).
 - The Lanemate page reads the author and the state of each pull request in one Bitbucket call (T21).
 
