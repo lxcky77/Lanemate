@@ -4,6 +4,10 @@ All notable changes to Lanemate are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- The installation link in README Step 1 (T13).
+
 ## [0.1.0-beta.2] - 2026-12-13
 
 Lanemate no longer stores personal data.
