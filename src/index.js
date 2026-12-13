@@ -8,17 +8,18 @@ const TICKET_PATTERN = /[A-Z][A-Z0-9]+-\d+/;
 
 const resolver = new Resolver();
 
-// Used by the Jira panel to list open pull requests
-resolver.define('getActiveWork', async () => {
+// Used by the Lanemate repository page to list the repository's open pull requests
+resolver.define('getActiveWork', async ({ context }) => {
+  const repoUuid = context?.extension?.repository?.uuid;
   const keys = (await kvs.get(ACTIVE_LIST)) || [];
   const items = [];
   for (const key of keys) {
     const record = await kvs.get(key);
-    if (record && record.state === 'OPEN') {
-      items.push(record);
-    }
+    if (!record || record.state !== 'OPEN') continue;
+    if (repoUuid && unbrace(record.repoId) !== unbrace(repoUuid)) continue;
+    items.push(record);
   }
-  return items;
+  return items.sort((a, b) => a.prId - b.prId);
 });
 
 export const handler = resolver.getDefinitions();
