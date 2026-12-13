@@ -7,6 +7,7 @@ import api, { route } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs';
 import { createBitbucket } from './bitbucket.js';
 import { createLanemate } from './lanemate.js';
+import { createTracking } from './tracking.js';
 
 // The Forge adapter of the Bitbucket module: requests are sent as the app, and paths are built
 // with Forge's `route`
@@ -15,7 +16,8 @@ const bitbucket = createBitbucket({
   request: (path, options) => api.asApp().requestBitbucket(path, options),
 });
 
-// The few storage operations the event handling uses, on Forge storage
+// The Forge adapter of the storage the tracking module keeps its records in: the few
+// operations it uses, on Forge storage
 const storage = {
   get: (key) => kvs.get(key),
   set: (key, value, options) => kvs.set(key, value, options),
@@ -27,7 +29,7 @@ const storage = {
   },
 };
 
-const lanemate = createLanemate({ bitbucket, storage });
+const lanemate = createLanemate({ bitbucket, tracking: createTracking(storage) });
 
 const resolver = new Resolver();
 resolver.define('getActiveWork', lanemate.getActiveWork);
