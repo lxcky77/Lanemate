@@ -4,6 +4,10 @@ All notable changes to Lanemate are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.1.0-beta.4] - 2026-12-14
+
+The backend is restructured into tested modules, and the repository gets a license, a logo, contributor files and CI. Behaviour is unchanged apart from the Lanemate page dropping pull requests that are no longer open.
+
 ### Added
 
 - Automated tests for the pull request event handling and the Lanemate page data, run against an in-memory adapter of Bitbucket (`test-support/`), and tests for the Bitbucket module itself (T21).
@@ -92,7 +96,8 @@ The first working build. Deployed to the development environment only.
 - Storage keys no longer contain braces or `|` (T5, T6).
 - Two events arriving at the same moment can no longer cause a double warning or lose a record, and a failed Bitbucket call no longer stops the rest (T11).
 
-[Unreleased]: https://github.com/lxcky77/Lanemate/compare/v0.1.0-beta.3...HEAD
+[Unreleased]: https://github.com/lxcky77/Lanemate/compare/v0.1.0-beta.4...HEAD
+[0.1.0-beta.4]: https://github.com/lxcky77/Lanemate/compare/v0.1.0-beta.3...v0.1.0-beta.4
 [0.1.0-beta.3]: https://github.com/lxcky77/Lanemate/compare/v0.1.0-beta.2...v0.1.0-beta.3
 [0.1.0-beta.2]: https://github.com/lxcky77/Lanemate/compare/v0.1.0-beta.1...v0.1.0-beta.2
 [0.1.0-beta.1]: https://github.com/lxcky77/Lanemate/compare/v0.1.0-alpha.1...v0.1.0-beta.1
