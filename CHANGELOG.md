@@ -4,6 +4,19 @@ All notable changes to Lanemate are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.1.0-beta.2] - 2026-12-13
+
+Lanemate no longer stores personal data.
+
+### Changed
+
+- The author's display name is no longer saved in app storage. Lanemate reads it from Bitbucket when it writes a warning or shows the Lanemate page.
+- The record of a pull request is deleted when the pull request is merged or declined. It used to be kept and marked as closed.
+
+### Removed
+
+- Stored author names and records of closed pull requests from earlier versions. They are cleaned up the next time the repository's pull requests are read.
+
 ## [0.1.0-beta.1] - 2026-12-13
 
 The first feature-complete build. Deployed to staging and production.
@@ -34,6 +47,7 @@ The first working build. Deployed to the development environment only.
 - Storage keys no longer contain braces or `|` (T5, T6).
 - Two events arriving at the same moment can no longer cause a double warning or lose a record, and a failed Bitbucket call no longer stops the rest (T11).
 
-[Unreleased]: https://github.com/lxcky77/Lanemate/compare/v0.1.0-beta.1...HEAD
+[Unreleased]: https://github.com/lxcky77/Lanemate/compare/v0.1.0-beta.2...HEAD
+[0.1.0-beta.2]: https://github.com/lxcky77/Lanemate/compare/v0.1.0-beta.1...v0.1.0-beta.2
 [0.1.0-beta.1]: https://github.com/lxcky77/Lanemate/compare/v0.1.0-alpha.1...v0.1.0-beta.1
 [0.1.0-alpha.1]: https://github.com/lxcky77/Lanemate/releases/tag/v0.1.0-alpha.1
